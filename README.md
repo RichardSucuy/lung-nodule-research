@@ -77,6 +77,8 @@ notebooks/   Exploración experimental
 outputs/     Figuras, volúmenes, máscaras y mallas
 scripts/     Pipeline reproducible numerado
 ```
+Nota: Por limitaciones de tamaño y buenas prácticas de control de versiones, este repositorio no incluye las carpetas de datos crudos (data/), salidas generadas (outputs/) ni entornos virtuales. El código, la estructura y las dependencias necesarias se encuentran disponibles para reproducir íntegramente el flujo de trabajo utilizando los datos correspondientes.
+
 
 ## Documentación
 
