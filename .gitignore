@@ -30,3 +30,6 @@ models/
 
 # Logs
 *.log
+
+# chmod - sync.sh Automatiza el respaldo en GitHub
+chmod
