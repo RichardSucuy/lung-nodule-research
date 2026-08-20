@@ -1,0 +1,32 @@
+# Python
+__pycache__/
+*.pyc
+
+# Virtual environments
+venv/
+.venv/
+lung-venv/
+
+# Data
+data/
+
+# Outputs
+outputs/
+results/
+
+# Models
+models/
+*.h5
+*.pkl
+*.joblib
+*.pt
+*.pth
+
+# Jupyter
+.ipynb_checkpoints/
+
+# VSCode
+.vscode/
+
+# Logs
+*.log
