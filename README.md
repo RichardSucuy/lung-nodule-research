@@ -165,19 +165,22 @@ Los scripts generan nuevamente los archivos necesarios dentro de `outputs/`.
 ## Documentación
 
 - docs/hito-1.md: reconstrucción y validación del volumen CT.
-- [`docs/hito-2.md`](docs/hito-2.md): recuperación y visualización de las.
+- docs/hito-2.md: recuperación y visualización de las anotaciones médicas.
+- docs/hito-3.md: consenso entre lectores y reconstrucción tridimensional del nódulo.
+
 
 ## Estado
 
-Completado hasta el **Hito 2**:
+Completado hasta el **Hito 3**:
 
-- Volumen CT reconstruido.
-- XML correcto localizado.
-- Cuatro sesiones de lectura identificadas.
-- Contornos médicos extraídos.
-- Un contorno validado visualmente sobre su corte DICOM.
+- Volumen CT reconstruido y validado.
+- Anotaciones de cuatro lectores agrupadas para una misma lesión.
+- Máscaras individuales y niveles de consenso generados.
+- Consenso experimental `≥ 2/4` seleccionado.
+- Nódulo reconstruido como malla 3D y exportado en formatos VTP y STL.
 
-El siguiente hito corresponde a la agrupación espacial de anotaciones y construcción de la máscara 3D.
+El siguiente hito corresponde a implementar una primera línea base automática de segmentación y compararla con las máscaras de consenso.
+
 
 ## Archivos no incluidos
 
@@ -213,10 +216,11 @@ Este script agrega los cambios, crea un commit con fecha y hora y los envía a l
 
 ## Limitaciones actuales
 
-- Solo se ha procesado un caso.
-- Las anotaciones de distintos radiólogos todavía no se han consolidado en una máscara de consenso.
-- No existe todavía un modelo entrenado.
-- No se ha realizado validación clínica ni evaluación con datos ecuatorianos.
+- Solo se ha procesado un caso de LIDC-IDRI.
+- El consenso `≥ 2/4` es una elección experimental, no una referencia clínica definitiva.
+- No existe todavía un modelo automático entrenado o evaluado.
+- No se ha realizado validación externa, clínica ni con datos ecuatorianos.
+
 
 ## Uso responsable
 
