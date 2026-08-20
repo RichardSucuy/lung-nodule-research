@@ -1,4 +1,0 @@
-      PID    PPID    PGID     WINPID   TTY         UID    STIME COMMAND
-     1480    1431    1480      15600  cons1     197609 22:50:39 /usr/bin/PS
-     1431       1    1431      21844  cons1     197609 22:50:33 /usr/bin/bash
-     1021       1    1021      24404  cons0     197609 22:30:10 /usr/bin/bash
