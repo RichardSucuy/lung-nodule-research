@@ -1,0 +1,77 @@
+# Avance Técnico — Segmentación 3D de Nódulos Pulmonares
+
+Documento maestro de referencia técnica del repositorio `lung-nodule-research`, orientado a la incorporación de nuevos colaboradores y a la trazabilidad metodológica de un futuro artículo científico.
+
+---
+
+## 1. Propósito y alcance
+
+Este proyecto desarrolla un pipeline experimental reproducible para la **detección y segmentación tridimensional de nódulos pulmonares** en tomografías computarizadas (CT) de tórax, integrando progresivamente:
+
+1. Reconstrucción y preprocesamiento volumétrico estandarizado con geometría física verificada.
+2. Consolidación de anotaciones multi-lector (LIDC-IDRI) mediante consensos binarios y mapas continuos de acuerdo.
+3. Una línea base de detección y segmentación automática 3D.
+4. Incorporación explícita del **contexto anatómico vascular 3D** para reducir falsos positivos (vasos y bifurcaciones vasculares).
+5. **Estimación de incertidumbre** contrastada con la variabilidad real entre radiólogos.
+
+> **Alcance ético y clínico:** Este repositorio es un **prototipo de investigación de apoyo diagnóstico**. No constituye un sistema clínico ni un dispositivo médico validado y no debe utilizarse para diagnóstico, tratamiento ni toma de decisiones médicas.
+
+---
+
+## 2. Invariantes científicos y entorno
+
+- **Convención de ejes:** Siempre `(Z, Y, X)` en arreglos NumPy y tensores PyTorch. La conversión a `(X, Y, Z)` se restringe únicamente a interfaces geométricas externas (SimpleITK `SetSpacing`/`SetOrigin`/`SetSize` y exportación de mallas PyVista/VTK/STL).
+- **Interpolación en remuestreo:** Lineal (`sitkLinear`) para volúmenes CT en unidades Hounsfield (`float32`) y vecino más cercano (`sitkNearestNeighbor`) para cualquier máscara binaria o de etiquetas discretas (`uint8`).
+- **Configuración declarativa:** Sin parámetros mágicos ni rutas/UIDs hardcodeados en `src/`; todos los hiperparámetros de preprocesamiento se centralizan en `configs/preprocess.yaml`.
+- **Reproducibilidad y prevención de fuga de datos:** Semillas aleatorias fijas en experimentos y partición estricta **por paciente** (0 fuga entre entrenamiento, validación y prueba).
+- **Entorno técnico:** Windows, Python `3.12.9`, entorno virtual `lung-venv`, calidad verificada con `mypy`, `ruff` y `pytest`.
+
+---
+
+## 3. Resumen verificado de los Hitos 1–3 (`LIDC-IDRI-0001`)
+
+Los Hitos 1 a 3 establecieron y validaron la línea base de datos sobre el primer caso experimental de la colección pública **LIDC-IDRI** (`LIDC-IDRI-0001`, serie `1.3.6.1.4.1.14519.5.2.1.6279.6001.179049373636438705059720603192`). Los scripts exploratorios originales permanecen archivados en `scripts/legacy_single_case/`.
+
+| Hito | Alcance verificado | Evidencia / Métricas clave |
+| :--- | :--- | :--- |
+| **Hito 1** (`docs/hitos/hito-1.md`) | Reconstrucción y validación del volumen CT DICOM. | **133 cortes** DICOM válidos (0 descartados), shape `133 × 512 × 512`, espaciado `2.5000 × 0.703125 × 0.703125 mm`, rango `-2048 a 3071 HU`, `SeriesInstanceUID` validado, vistas axial/coronal/sagital verificadas. |
+| **Hito 2** (`docs/hitos/hito-2.md`) | Localización del XML y alineación de contornos por `SOPInstanceUID`. | **1,319 XML** revisados (0 errores), coincidencia exacta en `tcia-lidc-xml/185/069.xml`, **4 sesiones de lectura**, 13 registros `unblindedReadNodule` (≥ 3 mm), 0 `< 3 mm`, 13 `nonNodule`; superposición validada del registro 10 (`9` ROIs, `919` puntos) sobre el corte DICOM exacto. |
+| **Hito 3** (`docs/hitos/hito-3.md`) | Agrupación inter-lector, máscaras de consenso y malla 3D. | 4 anotaciones agrupadas para una misma lesión (índices `1, 5, 9, 10`), volúmenes individuales `6,609.92–8,458.92 mm³`, **acuerdo inter-lector Dice `0.8450–0.9041`**, consenso experimental `≥ 2/4` (`6,282` vóxeles, `7,764.31 mm³`). Malla Marching Cubes sin suavizar (`3,781` vértices, `7,562` triángulos, `7,711.22 mm³`) con **error volumétrico relativo de `0.68 %`** respecto al volumen voxelizado; exportación en VTP y STL. |
+
+Adicionalmente, en el script exploratorio `08_preparar_parche_3d.py` (archivado en `scripts/legacy_single_case/`) se verificó la extracción de un parche `32 × 64 × 64` en espaciado nativo conservando el 100 % de los vóxeles de los 4 niveles de consenso, lo que motivó el rediseño isotrópico y modular del Hito 4.
+
+---
+
+## 4. Registro de decisiones de diseño — Hito 4
+
+1. **Modularización en `src/lung_nodule/`:** Se migró de scripts monolíticos por caso único a un paquete instalable (`pyproject.toml`, `src/lung_nodule/`) con funciones tipadas, sin rutas ni UIDs fijos, preparado para ejecución en lote sobre múltiples pacientes de LIDC-IDRI.
+2. **Remuestreo isotrópico a `1.0 × 1.0 × 1.0 mm` con SimpleITK:** La resolución nativa de `LIDC-IDRI-0001` presenta una anisotropía de ~3.5× entre el eje axial (`2.5 mm`) y el plano XY (`0.7031 mm`). El remuestreo isotrópico mediante `SimpleITK.ResampleImageFilter` (preservando origen, dirección y espaciado físico) homogeneiza la geometría 3D para futuras convoluciones 3D, exigiendo una tolerancia máxima de error volumétrico físico de **< 3.0 %** (`configs/preprocess.yaml`).
+3. **Parches isotrópicos `64 × 64 × 64` (`64 mm³`):** A `1.0 mm` isotrópico, un cubo de `64³` vóxeles captura nódulos grandes (≥ 30 mm) junto con su contexto perinodular y vascular inmediato, con ventana HU `[-1000.0, 400.0]` normalizada linealmente a `[0.0, 1.0]` (`float32`), padding `-1000.0 HU` en bordes y verificación estricta de que la máscara no sea recortada.
+4. **Representación continua `mask_soft` (4 lectores):** Además de los consensos binarios (`≥ 2/4`, `3/4`, `4/4`), se almacena `mask_votes` (`uint8` en `{0, 1, 2, 3, 4}`, preservado con `sitkNearestNeighbor`) y `mask_soft = mask_votes / 4.0` (`float32` en `{0.0, 0.25, 0.50, 0.75, 1.0}`). Esto conserva la incertidumbre aleatoria/epistémica del borde anotado por los radiólogos para el Hito 7.
+5. **Adopción de `mypy` en lugar de `pyrefly` en Windows:** Se adoptó `python -m mypy src tests` como verificador estático estándar del repositorio debido a bloqueos de ejecución de binarios de `pyrefly` por políticas de *Windows Application Control*.
+
+---
+
+## 5. Estado actual verificado
+
+- **Completado:** Hitos 1–3 (`LIDC-IDRI-0001`) y **Sub-hitos 4.1 y 4.2** del Hito 4.
+- **Módulos implementados y probados en `src/lung_nodule/`:**
+  - `resampling.py` (Sub-hito 4.1): remuestreo isotrópico CT (`float32`, `sitkLinear`), máscaras binarias y multiclase (`uint8`, `sitkNearestNeighbor`) y verificación de conservación de volumen físico en mm³.
+  - `io_dicom.py` (Sub-hito 4.2): carga parametrizable de series CT DICOM en HU (`float32`), localización automática de XML LIDC-IDRI por `StudyInstanceUID`/`SeriesInstanceUID` y parseo de contornos por `SOPInstanceUID`.
+  - `consensus.py` (Sub-hito 4.2): carga de `configs/preprocess.yaml`, agrupación espacial inter-lector (Dice 3D disperso + distancia de centroides), rasterización respetando `inclusion == "TRUE"/"FALSE"`, y generación de `mask_votes`, `mask_soft` y consensos binarios (`≥ 2/4`, `3/4`, `4/4`).
+- **Suite de verificación (`lung-venv`):**
+  - `python -m mypy src tests`: `Success: no issues found in 8 source files`.
+  - `ruff check src scripts tests`: `All checks passed!`.
+  - `pytest -q`: **10 passed** (`tests/test_resampling.py`: 5, `tests/test_consensus.py`: 5).
+- **Estado de Deep Learning:** Todavía **no** se ha implementado, entrenado ni evaluado ningún modelo de Deep Learning.
+
+---
+
+## 6. Hoja de ruta (Hitos 4–7)
+
+| Hito | Objetivo principal | Estado |
+| :--- | :--- | :--- |
+| **Hito 4** | Pipeline modular, remuestreo isotrópico y procesamiento en lote (`patches.py`, `metrics.py`, `run_batch_preprocess.py`, regresión `LIDC-IDRI-0001` < 3 % y lote piloto de 30 pacientes). | **En progreso** (Sub-hitos 4.1 y 4.2 cerrados) |
+| **Hito 5** | Línea base automática de segmentación y detección 3D (Deep Learning) con partición estricta por paciente y evaluación frente a consensos `2/4`, `3/4`, `4/4`. | Propuesto |
+| **Hito 6** | Extracción de contexto anatómico vascular 3D y reducción de falsos positivos frente a la línea base local. | Propuesto |
+| **Hito 7** | Estimación de incertidumbre, calibración contra variabilidad inter-lector (`mask_soft`) y comparativa reproducible. | Propuesto |

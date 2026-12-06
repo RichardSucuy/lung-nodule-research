@@ -20,5 +20,5 @@
    - `python -m mypy src tests`
    - `ruff check src scripts tests`
    - `pytest -q`
-5. Actualiza los resultados verificados en `docs/hitos/hito-X.md`, resume el hito en `docs/avance_tecnico.md` y actualiza `README.md` si aplica.
+5. Actualiza los resultados verificados en `docs/hitos/hito-X.md`, resume el hito en `docs/avance_tecnico.md` y actualiza `README.md` si aplica. *Nota: incluso en prompts acotados a módulos específicos, al pasar las pruebas siempre se debe actualizar la sección de Resultados en `docs/hitos/hito-X.md` y el estado en `docs/avance_tecnico.md`.*
 6. Propón un commit semántico (`feat:`, `fix:`, `docs:`, `exp:`) describiendo el cambio y las métricas verificadas.

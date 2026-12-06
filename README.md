@@ -2,7 +2,7 @@
 
 Investigación experimental sobre detección y segmentación tridimensional de nódulos pulmonares en tomografías computarizadas, con reducción de falsos positivos basada en anatomía vascular y estimación de incertidumbre.
 
-> Prototipo de investigación. No constituye un sistema diagnóstico ni un dispositivo médico validado.
+> Prototipo de investigación de apoyo diagnóstico. No constituye un sistema clínico ni un dispositivo médico validado.
 
 ## Problema
 
@@ -16,213 +16,95 @@ Además, una predicción sin estimación de incertidumbre no comunica claramente
 
 ## Hipótesis
 
-La incorporación explícita de relaciones anatómicas entre candidatos a nódulo, vasos sanguíneos y estructuras pulmonares permitirá reducir falsos positivos frente a un modelo basado únicamente en la apariencia local.
-
-La estimación de incertidumbre permitirá identificar predicciones inestables que deben priorizarse para revisión.
+- La incorporación explícita de relaciones anatómicas entre candidatos a nódulo, vasos sanguíneos y estructuras pulmonares permitirá reducir falsos positivos frente a un modelo basado únicamente en la apariencia local.
+- La estimación de incertidumbre permitirá identificar predicciones inestables que deben priorizarse para revisión.
 
 ## Objetivo general
 
 Desarrollar y evaluar un pipeline reproducible para detectar y segmentar nódulos pulmonares en CT, utilizando contexto anatómico vascular y estimación de incertidumbre para reducir falsos positivos.
 
-## Objetivos específicos
-
-1. Reconstruir volúmenes CT a partir de series DICOM.
-2. Recuperar y consolidar las anotaciones de los radiólogos.
-3. Construir máscaras y representaciones tridimensionales de los nódulos.
-4. Implementar una línea base de detección y segmentación.
-5. Incorporar información anatómica vascular para clasificar candidatos.
-6. Estimar la incertidumbre de las predicciones.
-7. Comparar el método propuesto con líneas base reproducibles.
-
 ## Dataset
 
-Se utiliza inicialmente **LIDC-IDRI**, una colección pública de tomografías torácicas con anotaciones realizadas por varios radiólogos.
+Se utiliza la colección pública **LIDC-IDRI** (The Cancer Imaging Archive), que contiene tomografías torácicas anotadas por hasta cuatro radiólogos por caso.
 
-Primer caso experimental:
+Primer caso experimental validado (Hitos 1–3):
 
 ```text
 PatientID: LIDC-IDRI-0001
-Volumen CT: 133 × 512 × 512 vóxeles
-Espaciado: 2.5000 × 0.7031 × 0.7031 mm
+Volumen CT: 133 × 512 × 512 vóxeles (Z, Y, X)
+Espaciado nativo: 2.5000 × 0.703125 × 0.703125 mm
+SeriesInstanceUID: 1.3.6.1.4.1.14519.5.2.1.6279.6001.179049373636438705059720603192
+XML correspondiente: data/raw/annotations/tcia-lidc-xml/185/069.xml
 ```
 
-## Obtención de los datos
-
-Las carpetas `data/` y `outputs/` no se incluyen en GitHub por su tamaño y porque contienen datos originales o artefactos reproducibles.
-
-Para obtener el caso utilizado:
-
-1. Ingresar a la colección **LIDC-IDRI** de The Cancer Imaging Archive.
-2. Abrir la opción `Search` de la fila `Images`.
-3. Filtrar la colección `LIDC-IDRI` y la modalidad `CT`.
-4. Seleccionar una sola serie del paciente `LIDC-IDRI-0001`.
-5. Descargar el manifiesto.
-6. Abrir el manifiesto con **TCIA Data Retriever**.
-7. Guardar los archivos descargados bajo:
-
-```text
-data/raw/LIDC-IDRI-0001/
-```
-
-También se debe descargar el paquete:
-
-```text
-Radiologist Annotations/Segmentations
-```
-
-Descomprimir sus XML en:
-
-```text
-data/raw/annotations/
-```
-
-La serie utilizada en los experimentos tiene el identificador:
-
-```text
-SeriesInstanceUID:
-1.3.6.1.4.1.14519.5.2.1.6279.6001.179049373636438705059720603192
-```
-
-El XML correspondiente fue localizado en:
-
-```text
-data/raw/annotations/tcia-lidc-xml/185/069.xml
-```
-
-Los scripts buscan los archivos recursivamente, por lo que se puede conservar la estructura interna generada por TCIA Data Retriever.
-
-## Pipeline previsto
-
-```text
-CT en formato DICOM
-        ↓
-reconstrucción del volumen
-        ↓
-anotaciones de radiólogos
-        ↓
-agrupación y consenso
-        ↓
-máscara 3D del nódulo
-        ↓
-detección de candidatos
-        ↓
-segmentación tridimensional
-        ↓
-análisis del contexto vascular
-        ↓
-reducción de falsos positivos
-        ↓
-estimación de incertidumbre
-```
+Las carpetas `data/` y `outputs/` no se versionan en Git por tamaño y reproducibilidad.
 
 ## Estructura del proyecto
 
 ```text
-data/        Datos originales y preparados, no versionados
-docs/        Documentación técnica por hito
-notebooks/   Exploración experimental
-outputs/     Resultados generados, no versionados
-scripts/     Pipeline reproducible numerado
-README.md    Descripción general de la investigación
-sync.sh      Utilidad local para respaldar cambios en GitHub
+configs/                     Parámetros declarativos del pipeline (preprocess.yaml)
+data/                        Datos originales (raw/) y procesados (processed/), no versionados
+docs/
+├── avance_tecnico.md        Documento maestro técnico y registro de decisiones
+└── hitos/                   Bitácora verificada por hito (hito-1.md .. hito-4.md)
+notebooks/                   Exploración experimental
+outputs/                     Artefactos generados por scripts exploratorios, no versionados
+scripts/
+├── legacy_single_case/      Scripts exploratorios validados de los Hitos 1–3 (01..08)
+└── run_batch_preprocess.py  Orquestador en lote del Hito 4 (pendiente)
+src/lung_nodule/             Paquete modular y tipado del pipeline
+├── io_dicom.py              Carga DICOM en HU y localización/parseo XML LIDC-IDRI
+├── resampling.py            Remuestreo isotrópico 1×1×1 mm (SimpleITK) y verificación volumétrica
+├── consensus.py             Agrupación inter-lector, mask_votes, mask_soft y consensos binarios
+├── patches.py               Extracción de parches 64×64×64 (pendiente)
+└── metrics.py               Métricas de evaluación volumétrica/superficial (pendiente)
+tests/                       Pruebas unitarias (pytest)
+GEMINI.md                    Reglas, invariantes científicos y protocolo de trabajo
+pyproject.toml               Empaquetado y configuración de pytest, ruff y mypy
+requirements.txt             Dependencias congeladas del entorno
 ```
 
-## Entorno
+## Entorno, instalación y verificación
 
-El desarrollo inicial utiliza:
+El desarrollo utiliza **Windows**, **Python 3.12.9** y el entorno virtual local `lung-venv`.
 
-```text
-Sistema operativo: Windows
-Python: 3.12.9
-Entorno virtual: lung-venv
-```
-
-Dependencias empleadas hasta el Hito 2:
-
-```text
-numpy
-scipy
-matplotlib
-pydicom
-SimpleITK
-scikit-image
-pyvista
-```
-
-## Ejecución actual
-
-Con el entorno virtual activado:
+1. Activar el entorno virtual e instalar el paquete en modo editable:
 
 ```powershell
-python scripts\01_validar_ct.py
-python scripts\02_localizar_xml.py
-python scripts\03_listar_nodulos.py
-python scripts\04_visualizar_nodulo10.py
+.\lung-venv\Scripts\Activate.ps1
+.\lung-venv\Scripts\python.exe -m pip install -e .
 ```
 
-Los scripts generan nuevamente los archivos necesarios dentro de `outputs/`.
+2. Ejecutar los controles obligatorios de calidad y pruebas:
 
-## Documentación
-
-- docs/hito-1.md: reconstrucción y validación del volumen CT.
-- docs/hito-2.md: recuperación y visualización de las anotaciones médicas.
-- docs/hito-3.md: consenso entre lectores y reconstrucción tridimensional del nódulo.
-
-
-## Estado
-
-Completado hasta el **Hito 3**:
-
-- Volumen CT reconstruido y validado.
-- Anotaciones de cuatro lectores agrupadas para una misma lesión.
-- Máscaras individuales y niveles de consenso generados.
-- Consenso experimental `≥ 2/4` seleccionado.
-- Nódulo reconstruido como malla 3D y exportado en formatos VTP y STL.
-
-El siguiente hito corresponde a implementar una primera línea base automática de segmentación y compararla con las máscaras de consenso.
-
-
-## Archivos no incluidos
-
-Por tamaño y reproducibilidad, el repositorio no versiona:
-
-```text
-data/
-outputs/
-lung-venv/
+```powershell
+.\lung-venv\Scripts\python.exe -m mypy src tests
+.\lung-venv\Scripts\ruff.exe check src scripts tests
+.\lung-venv\Scripts\pytest.exe -q
 ```
 
-Los resultados pueden regenerarse ejecutando los scripts en orden después de descargar LIDC-IDRI.
+Estado verificado actual de la suite: `mypy` sin errores (8 archivos), `ruff` sin errores y `pytest` con **10 pruebas aprobadas**.
 
-## Sincronización con GitHub
+## Estado de hitos
 
-El archivo `sync.sh` automatiza el respaldo local del código:
+| Hito | Descripción | Estado | Documentación |
+| :--- | :--- | :--- | :--- |
+| **Hito 1** | Reconstrucción y validación del volumen CT (`LIDC-IDRI-0001`) | Completado | [hito-1.md](docs/hitos/hito-1.md) |
+| **Hito 2** | Localización de XML y alineación de contornos por `SOPInstanceUID` | Completado | [hito-2.md](docs/hitos/hito-2.md) |
+| **Hito 3** | Agrupación inter-lector (Dice `0.8450–0.9041`), consenso y malla 3D (`0.68 %` error) | Completado | [hito-3.md](docs/hitos/hito-3.md) |
+| **Hito 4** | Pipeline modular, remuestreo isotrópico `1×1×1 mm` y procesamiento en lote | **En progreso** (4.1 y 4.2 verificados; faltan `patches.py`, `metrics.py`, `run_batch_preprocess.py`, regresión y lote piloto) | [hito-4.md](docs/hitos/hito-4.md) |
+| **Hito 5** | Línea base de detección y segmentación automática 3D (Deep Learning) | Pendiente | — |
+| **Hito 6** | Contexto anatómico vascular 3D y reducción de falsos positivos | Pendiente | — |
+| **Hito 7** | Estimación de incertidumbre y comparación frente a líneas base | Pendiente | — |
 
-```bash
-#!/bin/bash
-
-git add .
-git commit -m "Backup $(date '+%Y-%m-%d %H:%M:%S')" || true
-git push origin main
-```
-
-Desde Git Bash:
-
-```bash
-./sync.sh
-```
-
-Este script agrega los cambios, crea un commit con fecha y hora y los envía a la rama `main`. No forma parte del pipeline experimental.
+Para el detalle completo de métricas verificadas y decisiones de arquitectura, consultar [docs/avance_tecnico.md](docs/avance_tecnico.md).
 
 ## Limitaciones actuales
 
-- Solo se ha procesado un caso de LIDC-IDRI.
-- El consenso `≥ 2/4` es una elección experimental, no una referencia clínica definitiva.
-- No existe todavía un modelo automático entrenado o evaluado.
-- No se ha realizado validación externa, clínica ni con datos ecuatorianos.
-
+- Los resultados sobre datos reales corresponden todavía a un único caso (`LIDC-IDRI-0001`); el procesamiento en lote de 30 pacientes está en construcción dentro del Hito 4.
+- No existe aún ningún modelo de Deep Learning entrenado ni evaluado.
+- No se ha realizado validación externa ni clínica.
 
 ## Uso responsable
 
 Los resultados son exclusivamente experimentales. No deben utilizarse para diagnóstico, tratamiento ni toma de decisiones clínicas.
-``

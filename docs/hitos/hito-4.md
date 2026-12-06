@@ -33,4 +33,24 @@ Migrar la lógica validada de los scripts `01..08` (ahora en `scripts/legacy_sin
 - `docs/avance_tecnico.md` y `README.md` actualizados.
 
 ## 5. Resultados Verificados
-*(Pendiente de ejecución)*
+
+### Completado y verificado (Sub-hitos 4.1 y 4.2)
+
+- **Sub-hito 4.1 — Remuestreo isotrópico (`src/lung_nodule/resampling.py`, `tests/test_resampling.py`):**
+  - Implementadas `resample_ct_volume` (`float32`, `sitkLinear`), `resample_mask_volume` (`uint8`, `sitkNearestNeighbor`), `compute_physical_volume_mm3` y `verify_volume_conservation`.
+  - Verificadas **5 pruebas unitarias**: esfera sintética anisotrópica `(2.5, 0.7, 0.7) → (1.0, 1.0, 1.0) mm` con conservación de volumen `< 3 %`, convención estricta `(Z, Y, X)` en volumen asimétrico, ausencia de `NaN`/`Inf`, rechazo de entradas inválidas y preservación de etiquetas multiclase `{0, 1, 2, 3, 4}` sin binarización.
+- **Sub-hito 4.2 — I/O DICOM/XML y consenso (`src/lung_nodule/io_dicom.py`, `src/lung_nodule/consensus.py`, `tests/test_consensus.py`):**
+  - Implementada carga parametrizable de series CT en HU (`float32`), búsqueda automática de XML LIDC-IDRI por `StudyInstanceUID`/`SeriesInstanceUID`, parseo de contornos vinculados por `SOPInstanceUID`, agrupación inter-lector leída desde `configs/preprocess.yaml`, rasterización con `inclusion == "TRUE"/"FALSE"` y generación de `mask_votes` (`0..4`), `mask_soft` (`0.0..1.0`) y consensos binarios (`≥ 2/4`, `3/4`, `4/4`).
+  - Verificadas **5 pruebas unitarias**: carga de `configs/preprocess.yaml`, agrupación multi-lector y separación entre lesiones/sesiones, exclusión invariante al orden con `inclusion == "FALSE"`, y rangos exactos/monotonicidad de votos, mapa suave y consensos binarios.
+- **Verificación de calidad ejecutada en `lung-venv`** *(se utiliza `mypy` en reemplazo de `pyrefly` por bloqueo de Windows Application Control)*:
+  - `python -m mypy src tests`: `Success: no issues found in 8 source files` (exit `0`).
+  - `ruff check src scripts tests`: `All checks passed!` (exit `0`).
+  - `pytest -q`: `10 passed in 0.28s` (exit `0`).
+
+### Pendiente para el cierre del Hito 4
+
+- Implementar `src/lung_nodule/patches.py` (extracción de parches `64 × 64 × 64`, normalización HU y verificación de integridad de máscara).
+- Implementar `src/lung_nodule/metrics.py` (métricas volumétricas y geométricas reutilizables).
+- Implementar `scripts/run_batch_preprocess.py` (procesamiento automático en lote y generación de `data/processed/manifest.csv`).
+- Ejecutar validación de regresión con `LIDC-IDRI-0001` (error volumétrico `< 3 %` frente a `7,764.31 mm³` del Hito 3 y 100 % de vóxeles retenidos).
+- Ejecutar y registrar resultados del lote piloto de 30 pacientes de LIDC-IDRI.
