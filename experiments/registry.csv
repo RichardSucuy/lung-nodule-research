@@ -1,0 +1,1 @@
+exp_id,date,git_commit,hito,model,channels,seed,n_patients,dice_mean,iou_mean,fp_auc,ece,notes

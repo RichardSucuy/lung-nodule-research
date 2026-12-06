@@ -1,0 +1,24 @@
+resampling:
+  target_spacing_mm: [1.0, 1.0, 1.0]   # Orden (Z, Y, X)
+  image_interpolation: "linear"        # Trilineal para CT en HU
+  mask_interpolation: "nearest"        # Vecino más cercano para máscaras
+  max_volume_error_pct: 3.0            # Tolerancia física tras remuestreo
+
+intensity:
+  hu_min: -1000.0
+  hu_max: 400.0
+  clip_and_normalize: true             # Escala a [0.0, 1.0] en float32
+
+patch:
+  size_zyx: [64, 64, 64]               # 64 mm³ a 1.0 mm isotrópico
+  pad_value_hu: -1000.0                # Aire si el parche toca borde del volumen
+  require_complete_mask: true          # Fallar/advertir si se corta algún vóxel
+
+grouping:
+  min_dice_3d: 0.10
+  max_centroid_xy_px: 15.0
+  max_centroid_z_mm: 2.5
+
+consensus:
+  min_readers_for_nodule: 1            # Guardar todos los grupos; filtrar en entrenamiento
+  save_soft_probability: true          # Mapa continuo {0.0, 0.25, 0.50, 0.75, 1.0}

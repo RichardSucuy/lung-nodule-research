@@ -31,5 +31,14 @@ models/
 # Logs
 *.log
 
-# chmod - sync.sh Automatiza el respaldo en GitHub
-chmod
+# Red de seguridad para archivos médicos/binarios
+*.npy
+*.npz
+*.dcm
+*.nii
+*.nii.gz
+*.vtp
+*.stl
+
+*.egg-info/
+build/

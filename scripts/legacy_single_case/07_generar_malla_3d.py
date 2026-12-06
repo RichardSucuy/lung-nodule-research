@@ -258,7 +258,7 @@ def save_screenshot(
     plotter = pv.Plotter(
         shape=(1, 2),
         off_screen=True,
-        window_size=(1400, 700)
+        window_size=[1400, 700]
     )
 
     plotter.subplot(0, 0)
@@ -304,7 +304,7 @@ def save_screenshot(
 
 def show_interactive(mesh):
     plotter = pv.Plotter(
-        window_size=(1000, 800)
+        window_size=[1000, 800]
     )
 
     plotter.add_text(
