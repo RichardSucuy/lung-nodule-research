@@ -141,3 +141,24 @@ def test_compute_physical_volume_and_zero_mask() -> None:
     )
     assert check_empty.passed
     assert check_empty.rel_error_pct == 0.0
+
+
+def test_resample_mask_preserves_multiclass_labels() -> None:
+    """Confirma que resample_mask_volume preserva etiquetas {0, 1, 2, 3, 4} sin binarizarlas."""
+    orig_spacing: Spacing3D = (2.5, 0.7, 0.7)
+    target_spacing: Spacing3D = (1.0, 1.0, 1.0)
+    mask_votes = np.zeros((24, 64, 64), dtype=np.uint8)
+    mask_votes[4:20, 10:54, 10:54] = 1
+    mask_votes[6:18, 16:48, 16:48] = 2
+    mask_votes[8:16, 22:42, 22:42] = 3
+    mask_votes[10:14, 26:38, 26:38] = 4
+
+    resampled, out_spacing = resample_mask_volume(
+        mask_votes,
+        spacing_zyx=orig_spacing,
+        target_spacing_zyx=target_spacing,
+    )
+
+    assert out_spacing == target_spacing
+    assert resampled.dtype == np.uint8
+    assert set(np.unique(resampled).tolist()) == {0, 1, 2, 3, 4}
