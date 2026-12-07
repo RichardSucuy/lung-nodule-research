@@ -1,4 +1,4 @@
-# Caracterización 3D de Nódulos Pulmonares mediante Contexto Anatómico e Incertidumbre Calibrada para Segunda Lectura en Tomografías Computarizadas
+# Segmentación 3D de Nódulos Pulmonares con Contexto Anatómico y Estimación de Incertidumbre para Segunda Lectura en TC
 
 **Estado:** Trabajo en desarrollo (Hito 5 en curso) | Machala, El Oro, Ecuador
 
