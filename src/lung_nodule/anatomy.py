@@ -40,6 +40,7 @@ class AnatomyConfig:
     )
     shell_dilation_mm: int = 2
     juxtavascular_contact_threshold: float = 0.05
+    juxtavascular_min_shell_voxels: int = 25
 
 
 @dataclass(frozen=True)
@@ -49,6 +50,8 @@ class AnatomicalContactResult:
     vessel_shell_contact_frac: float
     airway_shell_contact_frac: float
     vessel_nodule_overlap_frac: float
+    vessel_shell_voxels: int
+    vessel_overlap_voxels: int
     is_juxtavascular: bool
     nodule_voxels: int
     shell_voxels: int
@@ -86,6 +89,7 @@ def load_anatomy_config(config_path: Path) -> AnatomyConfig:
         juxtavascular_contact_threshold=float(
             raw.get("juxtavascular_contact_threshold", 0.05)
         ),
+        juxtavascular_min_shell_voxels=int(raw.get("juxtavascular_min_shell_voxels", 25)),
     )
 
 
@@ -273,6 +277,7 @@ def compute_anatomical_contact(
     anatomy_patch: NDArray[Any],
     shell_dilation_mm: int = 2,
     juxtavascular_threshold: float = 0.05,
+    juxtavascular_min_shell_voxels: int = 25,
 ) -> AnatomicalContactResult:
     """Calcula contacto perinodular con vasos y vías aéreas sobre un parche isotrópico 1 mm."""
     if nodule_mask_binary.ndim != 3 or anatomy_patch.ndim != 3:
@@ -290,6 +295,11 @@ def compute_anatomical_contact(
         raise ValueError(
             "juxtavascular_threshold debe estar en [0.0, 1.0], "
             f"recibido: {juxtavascular_threshold}"
+        )
+    if juxtavascular_min_shell_voxels < 1:
+        raise ValueError(
+            "juxtavascular_min_shell_voxels debe ser >= 1, "
+            f"recibido: {juxtavascular_min_shell_voxels}"
         )
 
     anatomy_u8 = np.asarray(anatomy_patch, dtype=np.uint8)
@@ -312,6 +322,8 @@ def compute_anatomical_contact(
             vessel_shell_contact_frac=0.0,
             airway_shell_contact_frac=0.0,
             vessel_nodule_overlap_frac=0.0,
+            vessel_shell_voxels=0,
+            vessel_overlap_voxels=0,
             is_juxtavascular=False,
             nodule_voxels=0,
             shell_voxels=0,
@@ -323,20 +335,29 @@ def compute_anatomical_contact(
     shell = (~nodule) & (dist_from_nodule <= float(shell_dilation_mm))
     shell_voxels = int(np.count_nonzero(shell))
 
+    vessel_shell_voxels = int(np.count_nonzero(shell & vessels))
+    vessel_overlap_voxels = int(np.count_nonzero(nodule & vessels))
+
     if shell_voxels > 0:
-        vessel_shell_frac = float(np.count_nonzero(shell & vessels) / shell_voxels)
+        vessel_shell_frac = float(vessel_shell_voxels / shell_voxels)
         airway_shell_frac = float(np.count_nonzero(shell & airways) / shell_voxels)
     else:
         vessel_shell_frac = 0.0
         airway_shell_frac = 0.0
 
-    vessel_overlap_frac = float(np.count_nonzero(nodule & vessels) / nodule_voxels)
-    is_juxtavascular = bool(vessel_shell_frac >= juxtavascular_threshold)
+    vessel_overlap_frac = float(vessel_overlap_voxels / nodule_voxels)
+    is_juxtavascular = bool(
+        (vessel_shell_frac >= juxtavascular_threshold)
+        or (vessel_overlap_voxels > 0)
+        or (vessel_shell_voxels >= juxtavascular_min_shell_voxels)
+    )
 
     return AnatomicalContactResult(
         vessel_shell_contact_frac=vessel_shell_frac,
         airway_shell_contact_frac=airway_shell_frac,
         vessel_nodule_overlap_frac=vessel_overlap_frac,
+        vessel_shell_voxels=vessel_shell_voxels,
+        vessel_overlap_voxels=vessel_overlap_voxels,
         is_juxtavascular=is_juxtavascular,
         nodule_voxels=nodule_voxels,
         shell_voxels=shell_voxels,

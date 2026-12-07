@@ -83,6 +83,20 @@ class NonNoduleMark:
     y_px: int
 
 
+@dataclass(frozen=True)
+class SmallNoduleMark:
+    """Micronódulo (< 3 mm) anotado sin polígono cerrado (1-2 puntos) vinculado por SOP UID."""
+
+    global_index: int
+    session_index: int
+    nodule_id: str
+    sop_instance_uid: str
+    z_index: int
+    z_mm: float
+    x_px: int
+    y_px: int
+
+
 def _local_name(tag: str) -> str:
     """Elimina el namespace XML y devuelve el nombre local de la etiqueta."""
     return tag.rsplit("}", 1)[-1]
@@ -508,5 +522,61 @@ def parse_lidc_xml_non_nodules(
                     y_px=int(y_text),
                 )
             )
+
+    return marks
+
+
+def parse_lidc_xml_small_nodules(
+    xml_path: Path,
+    sop_to_z_index: Mapping[str, int],
+    max_points: int = 2,
+) -> list[SmallNoduleMark]:
+    """Extrae micronódulos (< 3 mm, anotados con 1-2 puntos sin polígono) por SOPInstanceUID."""
+    if not xml_path.exists():
+        raise FileNotFoundError(f"No existe el archivo XML: {xml_path}")
+
+    root = ET.parse(xml_path).getroot()
+    marks: list[SmallNoduleMark] = []
+    global_index = 0
+    session_index = 0
+
+    for session in root.iter():
+        if _local_name(session.tag) != "readingSession":
+            continue
+        session_index += 1
+
+        for nodule in session:
+            tag = _local_name(nodule.tag)
+            if tag not in {"unblindedReadNodule", "smallNodule"}:
+                continue
+            global_index += 1
+            nodule_id = _find_first_text(nodule, "noduleID") or f"small_nodule_{global_index}"
+
+            for roi in nodule:
+                if _local_name(roi.tag) != "roi":
+                    continue
+                sop_uid = _find_first_text(roi, "imageSOP_UID")
+                z_text = _find_first_text(roi, "imageZposition")
+                if sop_uid is None or z_text is None or sop_uid not in sop_to_z_index:
+                    continue
+
+                points = _extract_roi_points(roi)
+                if not (1 <= len(points) <= max_points):
+                    continue
+
+                mean_x = int(round(sum(pt[0] for pt in points) / len(points)))
+                mean_y = int(round(sum(pt[1] for pt in points) / len(points)))
+                marks.append(
+                    SmallNoduleMark(
+                        global_index=global_index,
+                        session_index=session_index,
+                        nodule_id=nodule_id,
+                        sop_instance_uid=sop_uid,
+                        z_index=int(sop_to_z_index[sop_uid]),
+                        z_mm=float(z_text),
+                        x_px=mean_x,
+                        y_px=mean_y,
+                    )
+                )
 
     return marks

@@ -16,8 +16,10 @@ from lung_nodule.io_dicom import (
     DEFAULT_XML_ATTRIBUTES,
     NonNoduleMark,
     ReaderNoduleAnnotation,
+    SmallNoduleMark,
     parse_lidc_xml_contours,
     parse_lidc_xml_non_nodules,
+    parse_lidc_xml_small_nodules,
 )
 from lung_nodule.patches import (
     IntensityConfig,
@@ -203,7 +205,7 @@ def test_negative_extraction_rejects_contaminated_and_caps_clean() -> None:
     assert summary_a.raw_count == 7
     assert summary_a.deduplicated_count == 5
     assert len(summary_a.rejected_candidates) == 1
-    assert summary_a.rejected_candidates[0].reason == "positive_contamination"
+    assert summary_a.rejected_candidates[0].reason == "positive_mask_overlap"
     assert summary_a.rejected_candidates[0].positive_voxels_in_patch == 1
 
     assert summary_a.clean_candidates_count == 4
@@ -218,3 +220,76 @@ def test_negative_extraction_rejects_contaminated_and_caps_clean() -> None:
         assert p.ct_patch.dtype == np.float32
         assert np.all(np.isfinite(p.ct_patch))
         assert p.positive_voxels_in_patch == 0
+
+
+def test_rejects_small_nodule_point_inside_cube_and_prioritizes_readers(tmp_path: Path) -> None:
+    """Rechaza nonNodule con micronódulo <3 mm dentro y prioriza mayor n_readers."""
+    # 1. Verificar parseo XML de micronódulo < 3 mm (1 punto edgeMap)
+    xml_small = """<?xml version="1.0" encoding="UTF-8"?>
+    <LidcReadMessage xmlns="http://www.nih.gov">
+      <readingSession>
+        <unblindedReadNodule>
+          <noduleID>Small_1</noduleID>
+          <roi>
+            <imageZposition>-50.0</imageZposition>
+            <imageSOP_UID>SOP_50</imageSOP_UID>
+            <inclusion>TRUE</inclusion>
+            <edgeMap><xCoord>52</xCoord><yCoord>52</yCoord></edgeMap>
+          </roi>
+        </unblindedReadNodule>
+      </readingSession>
+    </LidcReadMessage>
+    """
+    xml_path = tmp_path / "small.xml"
+    xml_path.write_text(xml_small, encoding="utf-8")
+    small_marks = parse_lidc_xml_small_nodules(xml_path, {"SOP_50": 50})
+    assert len(small_marks) == 1
+    assert (small_marks[0].z_index, small_marks[0].y_px, small_marks[0].x_px) == (50, 52, 52)
+
+    # 2. Volumen con union_mask completamente vacía (0 vóxeles positivos >= 3 mm),
+    #    pero un micronódulo < 3 mm en (50, 52, 52) contamina el nonNodule en (50, 50, 50)
+    vol_ct = np.full((180, 180, 180), -700.0, dtype=np.float32)
+    pos_union = np.zeros((180, 180, 180), dtype=np.uint8)
+
+    marks = [
+        # Contaminado por micronódulo < 3 mm
+        NonNoduleMark(1, 1, "nn_small_hit", "s0", z_index=50, z_mm=-50.0, x_px=50, y_px=50),
+        # Limpio con 1 lector
+        NonNoduleMark(2, 1, "nn_1r_a", "s1", z_index=140, z_mm=-140.0, x_px=20, y_px=140),
+        # Limpio con 1 lector
+        NonNoduleMark(3, 1, "nn_1r_b", "s2", z_index=140, z_mm=-140.0, x_px=140, y_px=20),
+        # Limpio con 2 lectores (cluster <= 5 mm)
+        NonNoduleMark(4, 1, "nn_2r_a", "s3", z_index=140, z_mm=-140.0, x_px=140, y_px=140),
+        NonNoduleMark(5, 2, "nn_2r_b", "s4", z_index=141, z_mm=-141.0, x_px=141, y_px=140),
+        # Limpio con 3 lectores (cluster <= 5 mm)
+        NonNoduleMark(6, 1, "nn_3r_a", "s5", z_index=20, z_mm=-20.0, x_px=140, y_px=140),
+        NonNoduleMark(7, 2, "nn_3r_b", "s6", z_index=20, z_mm=-20.0, x_px=141, y_px=140),
+        NonNoduleMark(8, 3, "nn_3r_c", "s7", z_index=21, z_mm=-21.0, x_px=140, y_px=141),
+    ]
+
+    summary = extract_clean_negative_patches(
+        ct_volume_hu=vol_ct,
+        positive_union_mask=pos_union,
+        non_nodule_marks=marks,
+        spacing_before_zyx=(1.0, 1.0, 1.0),
+        spacing_after_zyx=(1.0, 1.0, 1.0),
+        patch_config=PatchConfig(size_zyx=(64, 64, 64)),
+        intensity_config=IntensityConfig(hu_min=-1000.0, hu_max=400.0),
+        negatives_config=NegativesConfig(
+            max_negatives_per_patient=2,
+            negative_selection_seed=42,
+            dedup_distance_mm=5.0,
+            pad_value_hu=-1024.0,
+        ),
+        small_nodule_marks=[
+            SmallNoduleMark(1, 1, "Small_1", "SOP_50", z_index=50, z_mm=-50.0, x_px=52, y_px=52)
+        ],
+    )
+
+    assert len(summary.rejected_candidates) == 1
+    assert summary.rejected_candidates[0].reason == "small_nodule_point_inside"
+    assert summary.rejected_candidates[0].small_nodules_in_patch == 1
+
+    # Debe seleccionar estrictamente los de 3 y 2 lectores, descartando los de 1 lector
+    assert len(summary.selected_patches) == 2
+    assert [p.n_readers for p in summary.selected_patches] == [3, 2]

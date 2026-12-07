@@ -29,6 +29,7 @@ def test_load_anatomy_config_from_preprocess_yaml() -> None:
     assert cfg.cache_dir == Path("data/interim/anatomy")
     assert cfg.shell_dilation_mm == 2
     assert cfg.juxtavascular_contact_threshold == 0.05
+    assert cfg.juxtavascular_min_shell_voxels == 25
     assert cfg.canonical_class_map == {
         0: "background",
         1: "lung_arteries",
@@ -118,7 +119,44 @@ def test_contact_isolated_juxtavascular_overlap_and_empty() -> None:
     assert res_empty.vessel_shell_contact_frac == 0.0
     assert res_empty.airway_shell_contact_frac == 0.0
     assert res_empty.vessel_nodule_overlap_frac == 0.0
+    assert res_empty.vessel_shell_voxels == 0
+    assert res_empty.vessel_overlap_voxels == 0
     assert res_empty.is_juxtavascular is False
+
+
+def test_large_nodule_focal_contact_is_juxtavascular() -> None:
+    """Un nódulo grande con contacto focal (<5% cáscara pero >=25 vóxeles u overlap>0) es True."""
+    nodule = np.zeros((64, 64, 64), dtype=np.uint8)
+    nodule[20:44, 20:44, 20:44] = 1  # cubo grande 24×24×24 (shell > 6000 vóxeles)
+
+    # Caso A: 30 vóxeles vasculares en la cáscara (< 0.5% de cáscara, pero >= 25 vóxeles)
+    anat_focal = np.zeros((64, 64, 64), dtype=np.uint8)
+    anat_focal[20:25, 20:26, 44:45] = 1  # 5*6*1 = 30 vóxeles pegados a la cara x=44
+    res_focal = compute_anatomical_contact(
+        nodule,
+        anat_focal,
+        shell_dilation_mm=2,
+        juxtavascular_threshold=0.05,
+        juxtavascular_min_shell_voxels=25,
+    )
+    assert res_focal.vessel_shell_contact_frac < 0.05
+    assert res_focal.vessel_shell_voxels == 30
+    assert res_focal.vessel_overlap_voxels == 0
+    assert res_focal.is_juxtavascular is True
+
+    # Caso B: 1 solo vóxel de solapamiento interno (vessel_overlap_voxels > 0)
+    anat_ov = np.zeros((64, 64, 64), dtype=np.uint8)
+    anat_ov[32, 32, 32] = 2
+    res_ov = compute_anatomical_contact(
+        nodule,
+        anat_ov,
+        shell_dilation_mm=2,
+        juxtavascular_threshold=0.05,
+        juxtavascular_min_shell_voxels=25,
+    )
+    assert res_ov.vessel_shell_voxels == 0
+    assert res_ov.vessel_overlap_voxels == 1
+    assert res_ov.is_juxtavascular is True
 
 
 def test_segment_lung_anatomy_rejects_mismatched_cache(tmp_path: Path) -> None:

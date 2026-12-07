@@ -38,6 +38,7 @@ anatomy:
     4: "lung_airways_wall"
   shell_dilation_mm: 2                 # Cáscara perinodular euclidiana a 1.0 mm isotrópico
   juxtavascular_contact_threshold: 0.05
+  juxtavascular_min_shell_voxels: 25   # Umbral absoluto para evitar sesgo de escala en nódulos grandes
 
 negatives:
   max_negatives_per_patient: 4         # Tope determinista de negativos nonNodule por paciente

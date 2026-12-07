@@ -113,32 +113,35 @@ Partición estrictamente a nivel de `patient_id` (`70 %` train / `15 %` val / `1
 
 ## 6. Resultados Verificados
 
-### Completado y verificado (Sub-hitos 5.1, 5.2 y 5.3)
+### Completado y verificado (Sub-hitos 5.1, 5.2, 5.3 y 5.3b)
 - **Sub-hito 5.1 — Configuración, dependencias, módulo anatómico y smoke test (`configs/preprocess.yaml`, `pyproject.toml`, `requirements.txt`, `src/lung_nodule/anatomy.py`, `tests/test_anatomy.py`):**
-  - Agregada sección `anatomy` (`task: "lung_vessels"`, `multilabel: true`, `device: "gpu"`, `cache_dir: "data/interim/anatomy"`, `canonical_class_map` `0..4`, `shell_dilation_mm: 2`, `juxtavascular_contact_threshold: 0.05`).
+  - Agregada sección `anatomy` (`task: "lung_vessels"`, `multilabel: true`, `device: "gpu"`, `cache_dir: "data/interim/anatomy"`, `canonical_class_map` `0..4`, `shell_dilation_mm: 2`, `juxtavascular_contact_threshold: 0.05`, `juxtavascular_min_shell_voxels: 25`).
   - Registradas `TotalSegmentator==2.18.0`, `nibabel==5.5.0` e `idc-index==0.13.5` (grupo opcional `[project.optional-dependencies].anatomy` en `pyproject.toml` y versiones exactas en `requirements.txt` sin alterar `torch+cu124`).
   - Implementadas `load_anatomy_config`, `build_canonical_remap`, `remap_anatomy_array`, `segment_lung_anatomy` (con caché comprimida `.nii.gz` y validación estricta de `size`, `spacing`, etiquetas `{0..4}` y volumen vascular `> 0`) y `compute_anatomical_contact` (cáscara euclidiana 3D de 2 mm y manejo seguro de máscaras vacías).
-  - Verificadas **5 pruebas unitarias en CPU** (`test_anatomy.py`).
+  - Verificadas **6 pruebas unitarias en CPU** (`test_anatomy.py`).
   - **Smoke test real en `LIDC-IDRI-0001` (`segment_lung_anatomy` con `ml=True` + `compute_anatomical_contact` sobre `nodule_01`, RTX 4060 Laptop):**
     - Tiempo inferencia + remapeo + guardado de caché (`ml=True`): **`68.05 s`** | pico VRAM: **`3.728 GB`** | carga posterior desde caché: **`0.153 s`**.
     - Archivo de caché: `data/interim/anatomy/LIDC-IDRI-0001_anatomy_1mm.nii.gz` (**`197.70 KB` / `0.193 MB`**), `shape=(332, 360, 360)`, `spacing=(1.0, 1.0, 1.0) mm`, `dtype=uint8`.
     - Conteo canónico en volumen: `1 (lung_arteries) = 146,741`, `2 (lung_veins) = 159,984`, `3 (lung_airways) = 45,495`, `4 (lung_airways_wall) = 74,777`.
-    - Contacto en `nodule_01` (`nodule_voxels=7,707`, `shell_voxels=5,104`, `vessel_patch_voxels=6,139`, `airway_patch_voxels=1,828`): `vessel_shell_contact_frac = 0.026254`, `airway_shell_contact_frac = 0.000000`, `vessel_nodule_overlap_frac = 0.012067`, `is_juxtavascular = False` (umbral `0.05`).
 - **Sub-hito 5.2 — Atributos radiológicos XML y negativos `nonNodule` (`configs/preprocess.yaml`, `io_dicom.py`, `consensus.py`, `patches.py`, `tests/test_xml_negatives.py`):**
   - Agregadas secciones `negatives` (`max_negatives_per_patient: 4`, `negative_selection_seed: 42`, `dedup_distance_mm: 5.0`, `pad_value_hu: -1024.0`) y `xml_attributes` (8 campos) en `configs/preprocess.yaml`.
-  - Implementada extracción de `<characteristics>` y `<nonNodule>` vinculados por `SOPInstanceUID` en `io_dicom.py`, agregación determinista por mediana y conteo de lectores (`aggregate_group_xml_attributes`) en `consensus.py`, y deduplicación euclidiana (`<= 5 mm`) + extracción `64³` con filtro estricto anti-contaminación (`0` vóxeles de `union_mask`) y tope determinista en `patches.py`.
-  - Verificadas **3 pruebas unitarias en CPU** (`test_xml_negatives.py`).
-  - **Chequeo real en `LIDC-IDRI-0001` (`069.xml`):**
-    - Atributos `nodule_01` (4/4 lectores): `subtlety=5.0`, `calcification=6.0`, `sphericity=3.5`, `margin=3.5`, `lobulation=3.0`, `spiculation=4.5`, `texture=5.0`, `malignancy=5.0`.
-    - Negativos `nonNodule`: **`13`** brutos → **`7`** deduplicados (`<= 5 mm`, `6` duplicados fusionados) → **`0`** descartados por contaminación → **`7`** limpios → **`4`** seleccionados finales (`max_negatives_per_patient=4`, `seed=42`, todos `(64, 64, 64)` con `0` vóxeles positivos).
+  - Implementada extracción de `<characteristics>` y `<nonNodule>` vinculados por `SOPInstanceUID` en `io_dicom.py`, agregación determinista por mediana y conteo de lectores (`aggregate_group_xml_attributes`) en `consensus.py`, y deduplicación euclidiana (`<= 5 mm`) + extracción `64³` con filtro estricto anti-contaminación y tope determinista en `patches.py`.
+  - Verificadas **4 pruebas unitarias en CPU** (`test_xml_negatives.py`).
 - **Sub-hito 5.3 — Splits estratificados por paciente y validación anti-fuga (`configs/preprocess.yaml`, `src/lung_nodule/splits.py`, `tests/test_splits.py`):**
   - Agregada sección `splits` (`seed: 42`, `ratios: {train: 0.70, val: 0.15, test: 0.15}`, `output_path: "data/processed/splits.json"`).
-  - Implementadas `load_splits_config` (validando suma `1.0 ± 1e-6` y ratios `> 0`), `generate_patient_splits` (estratos de baja cardinalidad yuxtavascular × carga de nódulos con fallback determinista ante estratos `< 3` pacientes y resumen cuantitativo completo por split), `validate_splits` (cero fuga entre splits, cobertura exacta del 100 % de `patient_id` y splits no vacíos) y `save_splits_json`.
-  - Verificadas **4 pruebas unitarias en CPU** (`test_splits.py`): determinismo `seed=42`, cobertura y proporciones `70/15/15` en 50 pacientes sintéticos, pruebas negativas anti-fuga y de omisión de paciente, y resiliencia ante estrato raro de 1 paciente.
+  - Implementadas `load_splits_config`, `generate_patient_splits`, `validate_splits` y `save_splits_json`. Verificadas **4 pruebas unitarias en CPU** (`test_splits.py`).
+- **Sub-hito 5.3b — Blindaje de calidad de datos pre-batch (`anatomy.py`, `io_dicom.py`, `patches.py`, `configs/preprocess.yaml`):**
+  1. **Sesgo de escala en `is_juxtavascular`:** regla actualizada a `(vessel_shell_contact_frac >= 0.05) OR (vessel_overlap_voxels > 0) OR (vessel_shell_voxels >= 25)`. En `LIDC-IDRI-0001 / nodule_01`: **`vessel_shell_voxels = 134`**, **`vessel_overlap_voxels = 93`**, **`is_juxtavascular = True`** (consistente con la inspección visual de `lidc0001_vessels_check.png`).
+  2. **Exclusión de micronódulos `< 3 mm` en negativos:** `parse_lidc_xml_small_nodules` extrae `<unblindedReadNodule>` de 1–2 puntos y `extract_clean_negative_patches` rechaza cualquier candidato `nonNodule` con un punto `< 3 mm` dentro del cubo `64³`, registrando motivos separados (`positive_mask_overlap` vs. `small_nodule_point_inside`).
+  3. **Priorización de hard negatives por `n_readers`:** al aplicar `max_negatives_per_patient`, se ordena de mayor a menor `n_readers` y `negative_selection_seed` solo desempata candidatos de igual consenso.
+  - **Comprobación real en 3 pacientes (sin TotalSegmentator adicional):**
+    - `LIDC-IDRI-0001`: `small_<3mm_pts=9`, `nn_raw=13 → nn_dedup=7`, descartados: `positive_mask_overlap=0`, `small_nodule_point_inside=1`, limpios `6`, seleccionados `n_readers=[2, 2, 2, 2]`.
+    - `LIDC-IDRI-0011`: `small_<3mm_pts=23`, `nn_raw=31 → nn_dedup=14`, descartados: `positive_mask_overlap=3`, `small_nodule_point_inside=1`, limpios `10`, seleccionados `n_readers=[3, 3, 2, 2]`.
+    - `LIDC-IDRI-0049`: `small_<3mm_pts=65`, `nn_raw=47 → nn_dedup=23`, descartados: `positive_mask_overlap=11`, `small_nodule_point_inside=5`, limpios `7`, seleccionados `n_readers=[3, 3, 3, 2]`.
 - **Suite de verificación ejecutada en `lung-venv`:**
   - `python -m mypy src tests`: `Success: no issues found in 15 source files` (exit `0`).
   - `python -m ruff check src scripts tests`: `All checks passed!` (exit `0`).
-  - `python -m pytest -q`: **`32 passed in 1.51s`** (exit `0`).
+  - `python -m pytest -q`: **`34 passed in 1.60s`** (exit `0`).
 
 ### Pendiente de ejecución
 - Sub-hito **5.4** (integración en lote, corrida sobre los 50 pacientes piloto y auditoría visual de 10 parches).

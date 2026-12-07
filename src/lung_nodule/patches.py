@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections import deque
+from collections import defaultdict, deque
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -15,7 +15,7 @@ from matplotlib.figure import Figure
 from numpy.typing import NDArray
 
 from lung_nodule.consensus import _load_simple_yaml
-from lung_nodule.io_dicom import NonNoduleMark
+from lung_nodule.io_dicom import NonNoduleMark, SmallNoduleMark
 
 Spacing3D = tuple[float, float, float]
 Shape3D = tuple[int, int, int]
@@ -66,11 +66,12 @@ class DeduplicatedNegative:
     center_zyx: tuple[float, float, float]
     source_marks: tuple[NonNoduleMark, ...]
     reader_sessions: tuple[int, ...]
+    n_readers: int
 
 
 @dataclass(frozen=True)
 class ExtractedNegativePatch:
-    """Parche negativo `64³` limpio (0 vóxeles positivos garantizados)."""
+    """Parche negativo `64³` limpio (0 vóxeles positivos y 0 micronódulos < 3 mm)."""
 
     candidate_id: str
     ct_patch_hu: NDArray[np.float32]
@@ -84,6 +85,7 @@ class ExtractedNegativePatch:
     destination_start_zyx: Shape3D
     destination_end_exclusive_zyx: Shape3D
     positive_voxels_in_patch: int
+    n_readers: int
     source_marks: tuple[NonNoduleMark, ...]
 
 
@@ -94,6 +96,7 @@ class RejectedNegativeCandidate:
     center_zyx: tuple[float, float, float]
     reason: str
     positive_voxels_in_patch: int
+    small_nodules_in_patch: int = 0
 
 
 @dataclass(frozen=True)
@@ -559,6 +562,7 @@ def deduplicate_non_nodules(
                 center_zyx=(float(mean_c[0]), float(mean_c[1]), float(mean_c[2])),
                 source_marks=comp_marks,
                 reader_sessions=sessions,
+                n_readers=len(sessions),
             )
         )
 
@@ -576,8 +580,9 @@ def extract_clean_negative_patches(
     patch_config: PatchConfig | None = None,
     intensity_config: IntensityConfig | None = None,
     negatives_config: NegativesConfig | None = None,
+    small_nodule_marks: Sequence[SmallNoduleMark] = (),
 ) -> NegativeExtractionSummary:
-    """Extrae parches negativos `nonNodule` `64³` con higiene estricta (0 vóxeles positivos)."""
+    """Extrae parches negativos `nonNodule` `64³` limpios y priorizados por `n_readers`."""
     p_cfg = patch_config if patch_config is not None else PatchConfig()
     i_cfg = intensity_config if intensity_config is not None else IntensityConfig()
     n_cfg = negatives_config if negatives_config is not None else NegativesConfig()
@@ -598,6 +603,13 @@ def extract_clean_negative_patches(
     ct_f32 = np.asarray(ct_volume_hu, dtype=np.float32)
     pos_bool = np.asarray(positive_union_mask > 0, dtype=np.uint8)
     vol_shape: Shape3D = (int(ct_f32.shape[0]), int(ct_f32.shape[1]), int(ct_f32.shape[2]))
+
+    small_points_iso = [
+        map_voxel_zyx_to_resampled(
+            m.z_index, m.y_px, m.x_px, spacing_before_zyx, spacing_after_zyx
+        )
+        for m in small_nodule_marks
+    ]
 
     dedup_list = deduplicate_non_nodules(
         marks=non_nodule_marks,
@@ -621,6 +633,7 @@ def extract_clean_negative_patches(
                     center_zyx=candidate.center_zyx,
                     reason="out_of_bounds",
                     positive_voxels_in_patch=0,
+                    small_nodules_in_patch=0,
                 )
             )
             continue
@@ -633,8 +646,27 @@ def extract_clean_negative_patches(
             rejected.append(
                 RejectedNegativeCandidate(
                     center_zyx=candidate.center_zyx,
-                    reason="positive_contamination",
+                    reason="positive_mask_overlap",
                     positive_voxels_in_patch=pos_voxels,
+                    small_nodules_in_patch=0,
+                )
+            )
+            continue
+
+        small_inside = sum(
+            1
+            for pt in small_points_iso
+            if req_s[0] <= pt[0] < req_e[0]
+            and req_s[1] <= pt[1] < req_e[1]
+            and req_s[2] <= pt[2] < req_e[2]
+        )
+        if small_inside > 0:
+            rejected.append(
+                RejectedNegativeCandidate(
+                    center_zyx=candidate.center_zyx,
+                    reason="small_nodule_point_inside",
+                    positive_voxels_in_patch=0,
+                    small_nodules_in_patch=small_inside,
                 )
             )
             continue
@@ -687,20 +719,32 @@ def extract_clean_negative_patches(
                 destination_start_zyx=dst_s,
                 destination_end_exclusive_zyx=dst_e,
                 positive_voxels_in_patch=0,
+                n_readers=candidate.n_readers,
                 source_marks=candidate.source_marks,
             )
         )
 
+    # Priorización determinista: mayor n_readers primero; seed solo para desempatar
     clean_count = len(clean_patches)
     max_neg = max(0, int(n_cfg.max_negatives_per_patient))
-    if clean_count > max_neg:
-        rng = np.random.default_rng(n_cfg.negative_selection_seed)
-        selected_indices = sorted(
-            int(idx) for idx in rng.choice(clean_count, size=max_neg, replace=False).tolist()
-        )
-        chosen = [clean_patches[idx] for idx in selected_indices]
-    else:
-        chosen = clean_patches
+    by_readers: dict[int, list[ExtractedNegativePatch]] = defaultdict(list)
+    for patch in clean_patches:
+        by_readers[patch.n_readers].append(patch)
+
+    chosen: list[ExtractedNegativePatch] = []
+    rng = np.random.default_rng(n_cfg.negative_selection_seed)
+    for n_rd in sorted(by_readers.keys(), reverse=True):
+        remaining = max_neg - len(chosen)
+        if remaining <= 0:
+            break
+        tier = by_readers[n_rd]
+        if len(tier) <= remaining:
+            chosen.extend(tier)
+        else:
+            picked = sorted(
+                int(idx) for idx in rng.choice(len(tier), size=remaining, replace=False).tolist()
+            )
+            chosen.extend(tier[idx] for idx in picked)
 
     numbered = tuple(
         ExtractedNegativePatch(
@@ -716,6 +760,7 @@ def extract_clean_negative_patches(
             destination_start_zyx=p.destination_start_zyx,
             destination_end_exclusive_zyx=p.destination_end_exclusive_zyx,
             positive_voxels_in_patch=p.positive_voxels_in_patch,
+            n_readers=p.n_readers,
             source_marks=p.source_marks,
         )
         for i, p in enumerate(chosen, start=1)
