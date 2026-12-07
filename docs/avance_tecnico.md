@@ -75,7 +75,7 @@ Adicionalmente, en el script exploratorio `08_preparar_parche_3d.py` (archivado 
   - **Contacto yuxtavascular (`contact_mask_source`):** `67 / 168 (39.88 %)` positivos (`52/125 = 41.60 %` en `consensus`; `15/43 = 34.88 %` en `single_reader`).
   - **Splits anti-fuga (`data/processed/splits.json`, `seed=42`, `0` fuga, `50/50` cobertura):** `train` (`34` pac., `110` pos., `107` neg., `43` juxta, `17` subsólidos), `val` (`8` pac., `28` pos., `20` neg., `11` juxta, `4` subsólidos), `test` (`8` pac., `30` pos., `25` neg., `13` juxta, `2` subsólidos).
 - **Decisión arquitectónica (evolución del Hito 5):** Antes de entrenar modelos de Deep Learning, el **Hito 5** evoluciona hacia la construcción del **dataset enriquecido multi-canal y libre de fuga**: contexto anatómico de 4 clases en caché intermedia (`data/interim/anatomy/`), extracción de negativos difíciles reales (`nonNodule` de los XML con 0 contaminación positiva), agregación de atributos radiológicos XML (para análisis estratificado sólidos vs. subsólidos y aislados vs. yuxtavasculares), splits estrictos por paciente (`70/15/15`, `seed: 42`) y diseño preparado para robustez ante dominio y cortes gruesos.
-- **Estado de Deep Learning:** Todavía **no** se ha implementado, entrenado ni evaluado ningún modelo de Deep Learning propio (pasa al Hito 6 tras cerrar el dataset enriquecido del Hito 5).
+- **Estado de Deep Learning:** Contrato técnico del **Hito 6** especificado (`docs/hitos/hito-6.md`, estado `[EN CURSO]`). Dependencias verificadas en `lung-venv`: `torch 2.6.0+cu124` (`CUDA = True`, RTX 4060 `8.0 GB`), `scikit-learn 1.9.1` y `scipy 1.18.0` (`monai` aún no instalado). Todavía **no** se ha entrenado ni evaluado ningún modelo propio (inicia en Sub-hito 6.1).
 
 ---
 
@@ -85,5 +85,5 @@ Adicionalmente, en el script exploratorio `08_preparar_parche_3d.py` (archivado 
 | :--- | :--- | :--- |
 | **Hito 4** | Pipeline modular, remuestreo isotrópico `1×1×1 mm` y lote piloto de 50 pacientes (`168` nódulos, `100 %` QA y `mask_complete`). | **Completado** |
 | **Hito 5** | Contexto anatómico de 4 clases (`TotalSegmentator`), negativos difíciles `nonNodule`, atributos radiológicos XML y splits anti-fuga `70/15/15` (`docs/hitos/hito-5.md`). | **Completado** (`50` pac., `320` muestras, `36` tests) |
-| **Hito 6** | Línea base 3D U-Net y modelos con contexto anatómico vascular/vías aéreas (evaluación estratificada aislados vs. yuxtavasculares, sólidos vs. subsólidos y robustez ante cortes gruesos). | Propuesto |
+| **Hito 6** | Línea base 3D U-Net (`M1`) vs. modelo con contexto anatómico 4 clases + `mask_soft` + `nonNodule` + MC Dropout (`M2`), evaluación estratificada, estrés `3 mm`/`5 mm` y test externo *zero-shot* en LNDb (`docs/hitos/hito-6.md`). | **En curso** (contrato SDD cerrado; pendiente 6.1–6.5) |
 | **Hito 7** | Estimación de incertidumbre, calibración contra variabilidad inter-lector (`mask_soft`) y comparativa reproducible. | Propuesto |
