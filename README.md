@@ -1,110 +1,105 @@
-# Segmentación 3D de nódulos pulmonares
+# Segmentación 3D de Nódulos Pulmonares
 
-Investigación experimental sobre detección y segmentación tridimensional de nódulos pulmonares en tomografías computarizadas, con reducción de falsos positivos basada en anatomía vascular y estimación de incertidumbre.
+Prototipo de investigación reproducible para la **segmentación tridimensional de nódulos pulmonares en CT torácico**, combinando **contexto anatómico vascular/vías aéreas** (para reducir falsos positivos) y **estimación de incertidumbre inter-lector** a partir de múltiples radiólogos de **LIDC-IDRI**.
 
-> Prototipo de investigación de apoyo diagnóstico. No constituye un sistema clínico ni un dispositivo médico validado.
+> **Alcance y uso responsable:** Herramienta experimental de apoyo diagnóstico para investigación académica. **No** constituye un sistema clínico ni un dispositivo médico validado y no debe emplearse para diagnóstico, tratamiento ni toma de decisiones médicas.
 
-## Problema
+---
 
-Los sistemas de detección asistida pueden confundir vasos sanguíneos, bifurcaciones vasculares y otras estructuras torácicas con nódulos pulmonares. Esto genera falsos positivos y aumenta el número de regiones que deben ser revisadas.
+## Arquitectura del pipeline (End-to-End)
 
-Además, una predicción sin estimación de incertidumbre no comunica claramente cuándo el modelo produce resultados inestables.
-
-## Pregunta de investigación
-
-¿Puede el contexto anatómico vascular tridimensional, combinado con estimación de incertidumbre, reducir falsos positivos en la detección de nódulos pulmonares sin disminuir significativamente la sensibilidad del sistema?
-
-## Hipótesis
-
-- La incorporación explícita de relaciones anatómicas entre candidatos a nódulo, vasos sanguíneos y estructuras pulmonares permitirá reducir falsos positivos frente a un modelo basado únicamente en la apariencia local.
-- La estimación de incertidumbre permitirá identificar predicciones inestables que deben priorizarse para revisión.
-
-## Objetivo general
-
-Desarrollar y evaluar un pipeline reproducible para detectar y segmentar nódulos pulmonares en CT, utilizando contexto anatómico vascular y estimación de incertidumbre para reducir falsos positivos.
-
-## Dataset
-
-Se utiliza la colección pública **LIDC-IDRI** (The Cancer Imaging Archive), que contiene tomografías torácicas anotadas por hasta cuatro radiólogos por caso.
-
-Primer caso experimental validado (Hitos 1–3):
-
-```text
-PatientID: LIDC-IDRI-0001
-Volumen CT: 133 × 512 × 512 vóxeles (Z, Y, X)
-Espaciado nativo: 2.5000 × 0.703125 × 0.703125 mm
-SeriesInstanceUID: 1.3.6.1.4.1.14519.5.2.1.6279.6001.179049373636438705059720603192
-XML correspondiente: data/raw/annotations/tcia-lidc-xml/185/069.xml
+```mermaid
+flowchart LR
+    A["DICOM + XML<br/>(LIDC-IDRI)"] --> B["Consenso 4 lectores<br/>(mask_votes + mask_soft)"]
+    B --> C["Resampling isotrópico<br/>(1×1×1 mm, QA estratificado)"]
+    C --> D["Contexto anatómico<br/>(vasos / vías aéreas)"]
+    C --> E["Parches 64³<br/>(CT HU norm + máscaras)"]
+    D --> E
+    E --> F["3D U-Net + Incertidumbre<br/>(Hitos 5–7, próximo)"]
+    F --> G["Visor 3D<br/>(VTP / STL / overlays)"]
 ```
 
-Las carpetas `data/` y `outputs/` no se versionan en Git por tamaño y reproducibilidad.
+---
 
-## Estructura del proyecto
+## Galería de resultados verificados (`LIDC-IDRI-0001`)
+
+### 1. Reconstrucción de superficie 3D (Hito 3)
+![Reconstrucción de malla 3D de LIDC-IDRI-0001](docs/assets/lidc0001_mesh_3d.png)
+
+*Malla Marching Cubes generada desde el consenso `≥ 2/4` (`7,764.31 mm³` voxelizado vs. `7,711.22 mm³` en malla, error relativo `0.68 %`). Izquierda (gris azulado con aristas): malla original sin suavizar usada como referencia geométrica. Derecha (rojo): versión con suavizado ligero para visualización.*
+
+### 2. Parche isotrópico `64³` y mapa de acuerdo inter-lector (Hito 4)
+![Parche 64x64x64 y votos inter-lector de LIDC-IDRI-0001](docs/assets/lidc0001_patch_preview.png)
+
+*Tres planos ortogonales (axial `z=30`, coronal `y=32`, sagital `x=32`) del parche isotrópico `64 × 64 × 64` a `1.0 mm`. Fondo en escala de grises: CT normalizado (`[-1000, 400] HU → [0, 1]`). Mapa de calor `turbo`: número de radiólogos por vóxel (`1` azul/cian a `4` rojo). Contorno rojo: consenso binario `≥ 2/4` (`mask_complete = True`, error de volumen `0.74 %`, `d_diff = 0.061 mm`).*
+
+### 3. Alineación de contexto vascular con TotalSegmentator (Benchmark pre-Hito 6)
+![Alineación de vasos pulmonares TotalSegmentator en LIDC-IDRI-0001](docs/assets/lidc0001_vessels_check.png)
+
+*Verificación de alineación espacial en los tres planos ortogonales de `nodule_01` (`64³`). Fondo gris: CT isotrópico. Cian semitransparente: unión vascular (`lung_arteries | lung_veins`, `6,140` vóxeles en el parche, `2.34 %`) inferida con TotalSegmentator (`56.94 s`, pico VRAM `1.957 GB` en RTX 4060 Laptop). Contorno rojo: consenso `≥ 2/4` del nódulo (`93` vóxeles de contacto/solapamiento en el borde vascular, `1.21 %` del nódulo).*
+
+---
+
+## Estado del proyecto y métricas clave
+
+**Punto actual:** **Hito 4 cerrado** (`50/50` pacientes procesados en lote, `168` nódulos extraídos en parches `64³`, **`100 %` QA estratificado** y **`100 %` `mask_complete`**, `20` pruebas unitarias aprobadas) y **benchmark de TotalSegmentator (`lung_vessels`) validado en GPU RTX 4060**. Todavía no hay modelos de Deep Learning entrenados ni evaluados.
+
+| Hito | Alcance | Estado | Métricas verificadas |
+| :--- | :--- | :---: | :--- |
+| **Hito 1** | Reconstrucción y validación CT DICOM (`LIDC-IDRI-0001`) | Completado | `133` cortes válidos (`133×512×512`), rango `-2048..3071 HU` |
+| **Hito 2** | Localización XML y enlace de contornos por `SOPInstanceUID` | Completado | `1,319` XML revisados, `4` sesiones de lectura alineadas |
+| **Hito 3** | Consenso inter-lector y reconstrucción 3D (VTP / STL) | Completado | Dice inter-lector `0.8450–0.9041`, error malla `0.68 %` |
+| **Hito 4** | Pipeline modular, resampling `1³ mm`, QA estratificado y lote piloto | **Completado** | `50` pacientes, `168` nódulos, `100 %` QA (`d_diff` máx. `0.389 mm`), `20` tests |
+| **Hito 5** | Línea base de segmentación 3D (Deep Learning, split por paciente) | Pendiente | — |
+| **Hito 6** | Integración de contexto vascular/vías aéreas y reducción de FP | Pendiente | Benchmark `lung_vessels` validado (`56.9 s`, `1.96 GB` VRAM) |
+| **Hito 7** | Estimación de incertidumbre calibrada con `mask_soft` y comparativa | Pendiente | — |
+
+---
+
+## Guía de navegación documental
+
+- **[docs/avance_tecnico.md](docs/avance_tecnico.md):** Documento maestro técnico con decisiones de diseño (ADR), invariantes científicos, historial verificado y hoja de ruta hacia publicación científica.
+- **Bitácora de contratos y resultados por fase:**
+  - [docs/hitos/hito-1.md](docs/hitos/hito-1.md) — Validación DICOM y reconstrucción volumétrica CT.
+  - [docs/hitos/hito-2.md](docs/hitos/hito-2.md) — Recuperación XML y alineación de contornos por `SOPInstanceUID`.
+  - [docs/hitos/hito-3.md](docs/hitos/hito-3.md) — Agrupación multi-lector, consenso y generación de mallas 3D.
+  - [docs/hitos/hito-4.md](docs/hitos/hito-4.md) — Contratos de datos `64³`, QA estratificado y tablas completas del lote piloto de 50 pacientes.
+- **[GEMINI.md](GEMINI.md):** Reglas de entorno, invariantes científicos y protocolo de verificación del repositorio.
+
+---
+
+## Inicio rápido
+
+### Estructura del repositorio
 
 ```text
-configs/                     Parámetros declarativos del pipeline (preprocess.yaml)
-data/                        Datos originales (raw/) y procesados (processed/), no versionados
+configs/                     Parámetros declarativos (preprocess.yaml)
+data/                        Datos raw y processed (no versionados)
 docs/
-├── avance_tecnico.md        Documento maestro técnico y registro de decisiones
-└── hitos/                   Bitácora verificada por hito (hito-1.md .. hito-4.md)
-notebooks/                   Exploración experimental
-outputs/                     Artefactos generados por scripts exploratorios, no versionados
+├── avance_tecnico.md        Documento maestro técnico y decisiones de diseño
+├── assets/                  Figuras ligeras de referencia (LIDC-IDRI-0001)
+└── hitos/                   Contratos y resultados verificados (hito-1..4.md)
+outputs/                     Artefactos exploratorios (no versionados)
 scripts/
-├── legacy_single_case/      Scripts exploratorios validados de los Hitos 1–3 (01..08)
-└── run_batch_preprocess.py  Orquestador CLI en lote del Hito 4
-src/lung_nodule/             Paquete modular y tipado del pipeline
-├── io_dicom.py              Carga DICOM en HU y localización/parseo XML LIDC-IDRI
-├── resampling.py            Remuestreo isotrópico 1×1×1 mm (SimpleITK) y QA estratificado
-├── consensus.py             Agrupación inter-lector, mask_votes, mask_soft y consensos binarios
-├── patches.py               Extracción de parches 64×64×64, normalización HU y preview.png
-└── metrics.py               Métricas 3D (Dice, IoU, volumen físico, diámetro equivalente)
-tests/                       Pruebas unitarias (pytest)
-GEMINI.md                    Reglas, invariantes científicos y protocolo de trabajo
-pyproject.toml               Empaquetado y configuración de pytest, ruff y mypy
-requirements.txt             Dependencias congeladas del entorno
+├── legacy_single_case/      Scripts exploratorios archivados (Hitos 1–3)
+└── run_batch_preprocess.py  Orquestador CLI de preprocesamiento en lote
+src/lung_nodule/             Paquete modular (io_dicom, resampling, consensus, patches, metrics)
+tests/                       Suite de pruebas unitarias (pytest)
 ```
 
-## Entorno, instalación y verificación
-
-El desarrollo utiliza **Windows**, **Python 3.12.9** y el entorno virtual local `lung-venv`.
-
-1. Activar el entorno virtual e instalar el paquete en modo editable:
+### Instalación y verificación (`lung-venv` en Windows)
 
 ```powershell
 .\lung-venv\Scripts\Activate.ps1
 .\lung-venv\Scripts\python.exe -m pip install -e .
-```
 
-2. Ejecutar los controles obligatorios de calidad y pruebas:
-
-```powershell
 .\lung-venv\Scripts\python.exe -m mypy src tests
 .\lung-venv\Scripts\python.exe -m ruff check src scripts tests
 .\lung-venv\Scripts\python.exe -m pytest -q
 ```
 
-Estado verificado actual de la suite: `mypy` sin errores (10 archivos), `ruff` sin errores y `pytest` con **20 pruebas aprobadas**.
+Para procesar pacientes descargados en `data/raw/`:
 
-## Estado de hitos
-
-| Hito | Descripción | Estado | Documentación |
-| :--- | :--- | :--- | :--- |
-| **Hito 1** | Reconstrucción y validación del volumen CT (`LIDC-IDRI-0001`) | Completado | [hito-1.md](docs/hitos/hito-1.md) |
-| **Hito 2** | Localización de XML y alineación de contornos por `SOPInstanceUID` | Completado | [hito-2.md](docs/hitos/hito-2.md) |
-| **Hito 3** | Agrupación inter-lector (Dice `0.8450–0.9041`), consenso y malla 3D (`0.68 %` error) | Completado | [hito-3.md](docs/hitos/hito-3.md) |
-| **Hito 4** | Pipeline modular, remuestreo isotrópico `1×1×1 mm` y lote piloto (50 pacientes, `168` nódulos, `100 %` QA estratificado y `mask_complete`) | **Completado** | [hito-4.md](docs/hitos/hito-4.md) |
-| **Hito 5** | Línea base de detección y segmentación automática 3D (Deep Learning) | Pendiente | — |
-| **Hito 6** | Contexto anatómico vascular 3D y reducción de falsos positivos | Pendiente | — |
-| **Hito 7** | Estimación de incertidumbre y comparación frente a líneas base | Pendiente | — |
-
-Para el detalle completo de métricas verificadas y decisiones de arquitectura, consultar [docs/avance_tecnico.md](docs/avance_tecnico.md).
-
-## Limitaciones actuales
-
-- El lote piloto procesado cubre 50 pacientes de LIDC-IDRI (`168` nódulos); la expansión a una cohorte mayor y el entrenamiento de modelos corresponde al Hito 5.
-- No existe aún ningún modelo de Deep Learning entrenado ni evaluado.
-- No se ha realizado validación externa ni clínica.
-
-## Uso responsable
-
-Los resultados son exclusivamente experimentales. No deben utilizarse para diagnóstico, tratamiento ni toma de decisiones clínicas.
+```powershell
+.\lung-venv\Scripts\python.exe scripts\run_batch_preprocess.py --patients LIDC-IDRI-0001
+```
