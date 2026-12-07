@@ -1,12 +1,8 @@
-# Caracterización 3D de Nódulos Pulmonares con Contexto Anatómico e Incertidumbre Clínica
+# Caracterización 3D de Nódulos Pulmonares mediante Contexto Anatómico e Incertidumbre Calibrada para Segunda Lectura en Tomografías Computarizadas
 
 **Estado:** Trabajo en desarrollo (Hito 5 en curso) | Machala, El Oro, Ecuador
 
-- **Ing. Richard Sucuy¹˒²** (Contacto principal) [![LinkedIn](https://img.shields.io/badge/LinkedIn-0A66C2?style=flat-square&logo=linkedin&logoColor=white)](https://www.linkedin.com/in/richard-sucuy-zhingre/) [![Google Scholar](https://img.shields.io/badge/Google_Scholar-4285F4?style=flat-square&logo=googlescholar&logoColor=white)](https://scholar.google.com/citations?hl=es&user=27UWaoYAAAAJ) [![Email](https://img.shields.io/badge/Email-4B5563?style=flat-square)](mailto:richarsucuy@hotmail.com)
-- **Ing. Karla Aguilar²˒³** [![LinkedIn](https://img.shields.io/badge/LinkedIn-0A66C2?style=flat-square&logo=linkedin&logoColor=white)](https://www.linkedin.com/in/karla160401/)
-- **Est. Josué Malla¹˒²˒⁴** [![LinkedIn](https://img.shields.io/badge/LinkedIn-0A66C2?style=flat-square&logo=linkedin&logoColor=white)](https://www.linkedin.com/in/manuel-josue-malla/)
-- **PhD. Eduardo Tusa¹** [![LinkedIn](https://img.shields.io/badge/LinkedIn-0A66C2?style=flat-square&logo=linkedin&logoColor=white)](https://www.linkedin.com/in/eduardo-tusa/) [![Google Scholar](https://img.shields.io/badge/Google_Scholar-4285F4?style=flat-square&logo=googlescholar&logoColor=white)](https://scholar.google.com/citations?user=ocQ7xzUAAAAJ&hl=es)
-
+Ing. Richard Sucuy¹˒² [![Email](https://img.shields.io/badge/Email-4B5563?style=flat-square)](mailto:richarsucuy@hotmail.com) · Ing. Karla Aguilar²˒³ · Est. Josué Malla¹˒²˒⁴ · PhD. Eduardo Tusa¹
 ¹ UTMACH · ² ALIDIA · ³ Beesmart · ⁴ REINTE Club
 
 ---
@@ -24,22 +20,23 @@ Este proyecto construye un pipeline reproducible de caracterización tridimensio
 
 ## Evidencia visual verificada (`LIDC-IDRI-0001`)
 
-<table>
-  <tr>
-    <td width="33%" valign="top">
-      <img src="docs/assets/lidc0001_mesh_3d.png" alt="Malla 3D de LIDC-IDRI-0001" width="100%" />
-      <p><strong>Malla 3D volumétrica (Hito 3).</strong> Superficie Marching Cubes del consenso &ge; 2/4 (7,764.31 mm&sup3; voxelizado vs. 7,711.22 mm&sup3; en malla, error relativo 0.68 %). Izquierda: referencia geométrica sin suavizar; derecha: suavizado ligero para visualización.</p>
-    </td>
-    <td width="33%" valign="top">
-      <img src="docs/assets/lidc0001_patch_preview.png" alt="Parche 64x64x64 isotrópico de LIDC-IDRI-0001" width="100%" />
-      <p><strong>Consenso de 4 lectores en 3 planos isotrópicos 1 mm&sup3; (Hito 4).</strong> Parche 64&sup3; (axial z=30, coronal y=32, sagital x=32). Mapa <code>turbo</code>: votos 1–4; contorno rojo: consenso &ge; 2/4 (<code>mask_complete=True</code>, error 0.74 %, d_diff 0.061 mm).</p>
-    </td>
-    <td width="33%" valign="top">
-      <img src="docs/assets/lidc0001_vessels_check.png" alt="Alineación CT y vasos sanguíneos en LIDC-IDRI-0001" width="100%" />
-      <p><strong>Alineación CT + vasos sanguíneos (Benchmark Hito 5).</strong> Parche 64&sup3; con unión vascular (<code>lung_arteries | lung_veins</code>, cian, 6,140 vóxeles) de TotalSegmentator y consenso &ge; 2/4 (rojo, 93 vóxeles de contacto, 1.21 % del nódulo).</p>
-    </td>
-  </tr>
-</table>
+<p align="center">
+  <img src="docs/assets/lidc0001_mesh_3d.png" alt="Malla 3D de LIDC-IDRI-0001" width="90%" />
+</p>
+
+**Imagen 1. Reconstrucción de superficie 3D volumétrica (Hito 3).** Como se observa en la Imagen 1, la superficie Marching Cubes generada desde el consenso `≥ 2/4` conserva la geometría física del nódulo (`7,764.31 mm³` voxelizado vs. `7,711.22 mm³` en malla, error relativo `0.68 %`); a la izquierda se muestra la malla original sin suavizar (referencia geométrica) y a la derecha la versión con suavizado ligero para visualización.
+
+<p align="center">
+  <img src="docs/assets/lidc0001_patch_preview.png" alt="Parche 64x64x64 isotrópico de LIDC-IDRI-0001" width="90%" />
+</p>
+
+**Imagen 2. Parche isotrópico `64³` y acuerdo inter-lector en 3 planos (Hito 4).** La Imagen 2 muestra los planos axial (`z=30`), coronal (`y=32`) y sagital (`x=32`) a `1.0 × 1.0 × 1.0 mm`, superponiendo el mapa de votos de 4 radiólogos (`turbo`, valores `1–4`) y el contorno rojo del consenso `≥ 2/4` sobre el CT normalizado (`mask_complete=True`, error volumétrico `0.74 %`, `d_diff = 0.061 mm`).
+
+<p align="center">
+  <img src="docs/assets/lidc0001_vessels_check.png" alt="Alineación CT y vasos sanguíneos en LIDC-IDRI-0001" width="90%" />
+</p>
+
+**Imagen 3. Alineación de contexto vascular con TotalSegmentator (Benchmark Hito 5).** La Imagen 3 verifica la alineación espacial en los tres planos ortogonales del parche `64³` de `nodule_01`, donde la unión vascular (`lung_arteries | lung_veins`, en cian, `6,140` vóxeles) coincide con las estructuras vasculares incidentes al borde del consenso `≥ 2/4` en rojo (`93` vóxeles de contacto/solapamiento, `1.21 %` del nódulo).
 
 ---
 
@@ -100,8 +97,8 @@ flowchart LR
 | **Hito 3** | `[COMPLETADO]` | Consenso inter-lector y reconstrucción de malla 3D (`VTP`/`STL`). | Dice inter-lector `0.8450–0.9041`, error volumétrico de malla `0.68 %`. |
 | **Hito 4** | `[COMPLETADO]` | Pipeline modular (`src/lung_nodule/`), resampling `1³ mm`, QA estratificado y lote piloto. | `50` pacientes, `168` nódulos, `100 %` QA estratificado (`d_diff` máx. `0.389 mm`), `100 %` `mask_complete`, `20` tests en verde. |
 | **Hito 5** | `[EN CURSO]` | Contexto anatómico 4 clases (`TotalSegmentator`), negativos `nonNodule`, atributos XML y splits anti-fuga `70/15/15`. | Contrato cerrado (`docs/hitos/hito-5.md`) + benchmark RTX 4060 (`56.9 s/paciente`, `1.96 GB` VRAM). Cierre: `0` negativos contaminados, `0` fuga entre splits, `100 %` alineación. |
-| **Hito 6** | `[PENDIENTE]` | Entrenamiento y comparación `M1` vs. `M2` con evaluación estratificada y degradación `3 mm`/`5 mm`. | Métricas estratificadas (aislados vs. yuxtavasculares, sólidos vs. subsólidos), AUC/F1 en `nonNodule` y estrés `3–5 mm`. |
-| **Hito 7** | `[PENDIENTE]` | Calibración de incertidumbre, test externo *zero-shot* en LNDb, visor 3D y reporte clínico experimental. | ECE/Brier verificados, evaluación externa sin reentrenamiento y aplicación web reproducible. |
+| **Hito 6** | `[PENDIENTE]` | Entrenamiento `M1` vs. `M2`, evaluación estratificada, calibración de incertidumbre (`ECE`/`Brier`), estrés a `3 mm`/`5 mm` y test externo *zero-shot* en LNDb. | Dice/HD95 estratificados (aislados vs. yuxtavasculares, sólidos vs. subsólidos), AUC/F1 en `nonNodule`, `ECE`/`Brier` calibrados y evaluación externa sin reentrenamiento. |
+| **Hito 7** | `[PENDIENTE]` | Producto desplegable: servicio de inferencia end-to-end, visor 3D interactivo, reporte clínico experimental con intervalos Lung-RADS y despliegue web reproducible. | Pipeline de inferencia empaquetado, visor 3D funcional por ROI, reporte con intervalos de confianza en diámetro/volumen y despliegue web reproducible. |
 
 ---
 
@@ -138,6 +135,32 @@ GEMINI.md                    Invariantes técnicos y protocolo de verificación
 - [docs/avance_tecnico.md](docs/avance_tecnico.md) — Decisiones de diseño e historial técnico verificado.
 - [docs/hitos/hito-1.md](docs/hitos/hito-1.md) · [docs/hitos/hito-2.md](docs/hitos/hito-2.md) · [docs/hitos/hito-3.md](docs/hitos/hito-3.md) · [docs/hitos/hito-4.md](docs/hitos/hito-4.md) · [docs/hitos/hito-5.md](docs/hitos/hito-5.md) — Contratos y resultados por fase.
 - [GEMINI.md](GEMINI.md) — Invariantes científicos y reglas del repositorio.
+
+El desarrollo de código y la estructuración documental de esta investigación se apoyan en **Antigravity** y **Gemini** bajo el protocolo de verificación estricta definido en [GEMINI.md](GEMINI.md); el diseño científico, la validación de resultados y la autoría intelectual corresponden íntegramente al equipo investigador.
+
+### Entorno de ingeniería asistida por agentes (Harness)
+
+- **Spec-Driven Development (SDD) y ADRs:** cada fase se diseña y cierra primero como contrato técnico en `docs/hitos/hito-X.md` antes de implementar código, respaldado por invariantes globales en `GEMINI.md` y el registro de decisiones de diseño en `docs/avance_tecnico.md`.
+- **Configuración declarativa y tipado:** parámetros externalizados en `configs/preprocess.yaml` y empaquetado/reglas de calidad centralizados en `pyproject.toml`.
+- **Puertas automáticas de verificación:** ejecución obligatoria de `mypy`, `ruff` y `pytest` (con pruebas positivas y negativas) en `lung-venv`.
+- **Supervisión humana (*human-in-the-loop*):** inspección visual directa de alineación física/anatómica y confirmación explícita del equipo antes de cada `git commit`.
+
+---
+
+## Antecedentes y literatura relacionada
+
+La revisión sistemática de literatura se encuentra en curso. Como punto de partida inicial que motivó esta línea de investigación se toma como referencia el trabajo [arXiv:2607.19210](https://arxiv.org/abs/2607.19210).
+
+---
+
+## Equipo y contacto
+
+| Autor | Afiliación | Perfiles | Contacto |
+| :--- | :--- | :--- | :--- |
+| **Ing. Richard Sucuy** | UTMACH · ALIDIA | [![LinkedIn](https://img.shields.io/badge/LinkedIn-0A66C2?style=flat-square&logo=linkedin&logoColor=white)](https://www.linkedin.com/in/richard-sucuy-zhingre/) [![Google Scholar](https://img.shields.io/badge/Google_Scholar-4285F4?style=flat-square&logo=googlescholar&logoColor=white)](https://scholar.google.com/citations?hl=es&user=27UWaoYAAAAJ) | richarsucuy@hotmail.com |
+| **Ing. Karla Aguilar** | ALIDIA · Beesmart | [![LinkedIn](https://img.shields.io/badge/LinkedIn-0A66C2?style=flat-square&logo=linkedin&logoColor=white)](https://www.linkedin.com/in/karla160401/) | — |
+| **Est. Josué Malla** | UTMACH · ALIDIA · REINTE Club | [![LinkedIn](https://img.shields.io/badge/LinkedIn-0A66C2?style=flat-square&logo=linkedin&logoColor=white)](https://www.linkedin.com/in/manuel-josue-malla/) | — |
+| **PhD. Eduardo Tusa** | UTMACH | [![LinkedIn](https://img.shields.io/badge/LinkedIn-0A66C2?style=flat-square&logo=linkedin&logoColor=white)](https://www.linkedin.com/in/eduardo-tusa/) [![Google Scholar](https://img.shields.io/badge/Google_Scholar-4285F4?style=flat-square&logo=googlescholar&logoColor=white)](https://scholar.google.com/citations?user=ocQ7xzUAAAAJ&hl=es) | — |
 
 ---
 
