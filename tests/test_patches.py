@@ -121,3 +121,30 @@ def test_save_patch_preview_creates_png(tmp_path: Path) -> None:
     assert out_png.exists()
     assert out_png.stat().st_size > 0
     assert set(indices.keys()) == {"axial_z", "coronal_y", "sagittal_x"}
+
+
+def test_anatomy_patch_near_border_pads_strictly_with_zero_uint8() -> None:
+    """Cerca del borde, anatomy_patch rellena estrictamente con 0 (uint8) y nunca fuera de 0..4."""
+    vol = np.full((80, 80, 80), -700.0, dtype=np.float32)
+    votes = np.zeros((80, 80, 80), dtype=np.uint8)
+    anat = np.full((80, 80, 80), 1, dtype=np.uint8)  # Todo el volumen válido es arteria (1)
+    anat[4:8, 4:8, 4:8] = 2  # Vena (2)
+    anat[8:12, 8:12, 8:12] = 3  # Vía aérea (3)
+    anat[12:16, 12:16, 12:16] = 4  # Pared (4)
+    votes[2:10, 2:10, 2:10] = 3  # Pegado a esquina (0, 0, 0) para forzar padding en los 3 ejes
+
+    result = extract_nodule_patch(
+        ct_volume_hu=vol,
+        mask_votes=votes,
+        patch_config=PatchConfig(size_zyx=(64, 64, 64), pad_value_hu=-1024.0),
+        intensity_config=IntensityConfig(hu_min=-1000.0, hu_max=400.0),
+        anatomy_volume=anat,
+    )
+
+    assert result.anatomy_patch is not None
+    assert result.anatomy_patch.shape == (64, 64, 64)
+    assert result.anatomy_patch.dtype == np.uint8
+    # La esquina (0, 0, 0) queda fuera del volumen original -> CT en -1024 HU, anatomía en 0
+    assert float(result.image_patch_hu[0, 0, 0]) == -1024.0
+    assert int(result.anatomy_patch[0, 0, 0]) == 0
+    assert set(np.unique(result.anatomy_patch).tolist()).issubset({0, 1, 2, 3, 4})

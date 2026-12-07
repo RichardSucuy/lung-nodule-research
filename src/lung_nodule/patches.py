@@ -129,6 +129,7 @@ class ExtractedPatch:
     mask_votes: NDArray[np.uint8]
     mask_soft: NDArray[np.float32]
     mask_consensus_2de4: NDArray[np.uint8]
+    anatomy_patch: NDArray[np.uint8] | None
     center_zyx: tuple[float, float, float]
     requested_start_zyx: Shape3D
     requested_end_exclusive_zyx: Shape3D
@@ -293,6 +294,7 @@ def extract_nodule_patch(
     intensity_config: IntensityConfig | None = None,
     total_readers: int = 4,
     consensus_threshold: int = 2,
+    anatomy_volume: NDArray[np.uint8] | None = None,
 ) -> ExtractedPatch:
     """Extrae un parche 3D centrado en el centroide de `mask_votes > 0` con padding seguro.
 
@@ -311,6 +313,11 @@ def extract_nodule_patch(
         raise ValueError(
             "CT y mask_votes deben tener el mismo shape: "
             f"{ct_volume_hu.shape} vs {mask_votes.shape}"
+        )
+    if anatomy_volume is not None and anatomy_volume.shape != ct_volume_hu.shape:
+        raise ValueError(
+            f"anatomy_volume tiene shape incompatible: {anatomy_volume.shape} vs "
+            f"{ct_volume_hu.shape}"
         )
     if any(dim <= 0 for dim in p_cfg.size_zyx):
         raise ValueError(f"size_zyx debe tener dimensiones positivas: {p_cfg.size_zyx}")
@@ -370,6 +377,26 @@ def extract_nodule_patch(
     patch_soft = (patch_votes.astype(np.float32) / float(total_readers)).astype(np.float32)
     patch_cons2 = (patch_votes >= consensus_threshold).astype(np.uint8)
 
+    patch_anatomy: NDArray[np.uint8] | None = None
+    if anatomy_volume is not None:
+        patch_anatomy = np.asarray(
+            _copy_subvolume(
+                anatomy_volume,
+                p_cfg.size_zyx,
+                src_start,
+                src_end,
+                dst_start,
+                dst_end,
+                fill_value=0,
+            ),
+            dtype=np.uint8,
+        )
+        unique_anat = set(np.unique(patch_anatomy).tolist())
+        if not unique_anat.issubset({0, 1, 2, 3, 4}):
+            raise ValueError(
+                f"anatomy_patch contiene etiquetas fuera de {{0..4}}: {sorted(unique_anat)}"
+            )
+
     union_integrity = _check_mask_integrity(full_union, patch_votes > 0)
     cons2_integrity = _check_mask_integrity(full_cons2, patch_cons2 > 0)
     mask_complete = bool(union_integrity.complete and cons2_integrity.complete)
@@ -380,6 +407,7 @@ def extract_nodule_patch(
         mask_votes=patch_votes,
         mask_soft=patch_soft,
         mask_consensus_2de4=patch_cons2,
+        anatomy_patch=patch_anatomy,
         center_zyx=center_zyx,
         requested_start_zyx=req_start,
         requested_end_exclusive_zyx=req_end,
