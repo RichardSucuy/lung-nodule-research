@@ -143,3 +143,33 @@ def test_rare_stratum_fallback_does_not_fail() -> None:
     validate_splits(splits, df_rare)
     assert "fallback" in splits["stratification"]
     assert sum(splits["summary"][s]["n_patients"] for s in ("train", "val", "test")) == 15
+
+
+def test_subsolid_presence_guaranteed_in_all_splits() -> None:
+    """Con pocos pacientes subsólidos (8 de 50), train, val y test reciben cada uno >= 1."""
+    rows: list[dict[str, Any]] = []
+    subsolid_ids = {2, 7, 13, 19, 24, 31, 38, 45}  # Exactamente 8 pacientes subsólidos de 50
+    for i in range(1, 51):
+        pid = f"LIDC-IDRI-{i:04d}"
+        n_pos = 3 if (i % 4 == 0) else 1
+        for j in range(1, n_pos + 1):
+            rows.append(
+                {
+                    "patient_id": pid,
+                    "nodule_id": f"nodule_{j:02d}",
+                    "sample_type": "positive",
+                    "reader_count": 4,
+                    "is_juxtavascular": bool(i % 3 == 0 and j == 1),
+                    "texture": 2.0 if (i in subsolid_ids and j == 1) else 5.0,
+                }
+            )
+    df = pd.DataFrame(rows)
+    splits = generate_patient_splits(df, SplitsConfig(seed=42))
+    validate_splits(splits, df)
+
+    assert splits["summary"]["train"]["n_patients"] == 34
+    assert splits["summary"]["val"]["n_patients"] == 8
+    assert splits["summary"]["test"]["n_patients"] == 8
+    for sp in ("train", "val", "test"):
+        assert splits["summary"][sp]["n_subsolid"] >= 1
+        assert splits["summary"][sp]["n_juxtavascular"] >= 1

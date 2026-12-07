@@ -120,60 +120,38 @@ def _row_reader_count(row: Mapping[str, Any]) -> int:
     return int(val) if val is not None else 0
 
 
-def _build_patient_strata(
+def _extract_patient_features(
     manifest_df: pd.DataFrame,
-) -> tuple[dict[str, list[str]], str]:
-    """Construye estratos de baja cardinalidad por paciente con fallback determinista."""
+) -> dict[str, tuple[int, int, int]]:
+    """Extrae tupla `(has_subsolid, has_juxta, high_load)` determinista por paciente."""
     records = manifest_df.to_dict(orient="records")
     by_patient: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for rec in records:
         pid = str(rec["patient_id"]).strip()
         by_patient[pid].append(rec)
 
-    patient_ids = sorted(by_patient.keys())
-    features: dict[str, tuple[int, int]] = {}
-    for pid in patient_ids:
+    features: dict[str, tuple[int, int, int]] = {}
+    for pid in sorted(by_patient.keys()):
         pos_rows = [r for r in by_patient[pid] if _is_positive_row(r)]
         high_load = 1 if len(pos_rows) >= 3 else 0
         has_juxta = 1 if any(_row_is_juxtavascular(r) for r in pos_rows) else 0
-        features[pid] = (has_juxta, high_load)
-
-    # Intento 1: 4 estratos (yuxtavascular × carga de nódulos)
-    strata_4: dict[str, list[str]] = defaultdict(list)
-    for pid in patient_ids:
-        juxta, load = features[pid]
-        strata_4[f"juxta{juxta}_load{load}"].append(pid)
-
-    if all(len(members) >= 3 for members in strata_4.values()):
-        return dict(sorted(strata_4.items())), "patient_level_juxtavascular_and_nodule_load"
-
-    # Fallback 1: estratificación por carga de nódulos únicamente (2 estratos)
-    strata_load: dict[str, list[str]] = defaultdict(list)
-    for pid in patient_ids:
-        _, load = features[pid]
-        strata_load[f"load{load}"].append(pid)
-
-    if all(len(members) >= 3 for members in strata_load.values()):
-        return dict(sorted(strata_load.items())), "patient_level_nodule_load_fallback"
-
-    # Fallback 2: absorber estratos con < 3 pacientes en el estrato más grande
-    merged: dict[str, list[str]] = {k: list(v) for k, v in sorted(strata_4.items())}
-    largest_key = max(sorted(merged.keys()), key=lambda k: len(merged[k]))
-    for key in list(merged.keys()):
-        if key != largest_key and len(merged[key]) < 3:
-            merged[largest_key].extend(merged.pop(key))
-    for key in merged:
-        merged[key].sort()
-
-    return dict(sorted(merged.items())), "patient_level_merged_rare_strata_fallback"
+        has_subsolid = 0
+        for r in pos_rows:
+            tex = _to_float_or_none(r.get("texture"))
+            if tex is not None and tex <= 3.0:
+                has_subsolid = 1
+                break
+        features[pid] = (has_subsolid, has_juxta, high_load)
+    return features
 
 
-def _allocate_strata_to_splits(
-    strata: Mapping[str, list[str]],
+def _allocate_multilabel_splits(
+    features: Mapping[str, tuple[int, int, int]],
     config: SplitsConfig,
-) -> tuple[list[str], list[str], list[str]]:
-    """Asigna pacientes de cada estrato a train/val/test con semilla fija y cuotas exactas."""
-    n_total = sum(len(v) for v in strata.values())
+) -> tuple[list[str], list[str], list[str], str]:
+    """Asigna pacientes a train/val/test balanceando subsólidos, yuxtavasculares y carga."""
+    patient_ids = sorted(features.keys())
+    n_total = len(patient_ids)
     if n_total < 3:
         raise ValueError(f"Se requieren al menos 3 pacientes únicos para 3 splits, hay {n_total}.")
 
@@ -183,64 +161,107 @@ def _allocate_strata_to_splits(
         target_val = 1
         target_test = 1
     target_train = n_total - target_val - target_test
+    targets = {"train": target_train, "val": target_val, "test": target_test}
+
+    # Detectar si hay estratos raros (< 3 pacientes) en (juxta, load) para trazabilidad
+    jl_counts: dict[tuple[int, int], int] = defaultdict(int)
+    for _, juxta, load in features.values():
+        jl_counts[(juxta, load)] += 1
+    has_rare = any(cnt < 3 for cnt in jl_counts.values())
+    strategy = (
+        "patient_level_multilabel_subsolid_juxta_load_fallback"
+        if has_rare
+        else "patient_level_multilabel_subsolid_juxta_load"
+    )
 
     rng = np.random.default_rng(config.seed)
-    shuffled: dict[str, list[str]] = {}
-    for key in sorted(strata.keys()):
-        pids = list(strata[key])
-        perm = rng.permutation(len(pids))
-        shuffled[key] = [pids[int(i)] for i in perm]
+    perm_idx = rng.permutation(n_total)
+    shuffled_pids = [patient_ids[int(i)] for i in perm_idx]
 
-    # Cuotas base (floor) + resto fraccional determinista para val y test por estrato
-    keys = sorted(shuffled.keys())
-    val_counts = {k: int(len(shuffled[k]) * config.val_ratio) for k in keys}
-    test_counts = {k: int(len(shuffled[k]) * config.test_ratio) for k in keys}
+    subsolid_pids = [pid for pid in shuffled_pids if features[pid][0] == 1]
+    other_pids = [pid for pid in shuffled_pids if features[pid][0] == 0]
 
-    def _distribute_remainder(
-        counts: dict[str, int],
-        target_sum: int,
-        ratio: float,
-        other_counts: dict[str, int],
-    ) -> None:
-        deficit = target_sum - sum(counts.values())
-        if deficit <= 0:
-            return
-        ranked = sorted(
-            keys,
-            key=lambda k: (-(len(shuffled[k]) * ratio - counts[k]), k),
-        )
-        for k in ranked:
-            if deficit == 0:
+    assigned: dict[str, list[str]] = {"train": [], "val": [], "test": []}
+    juxta_assigned = {"train": 0, "val": 0, "test": 0}
+    load_assigned = {"train": 0, "val": 0, "test": 0}
+
+    total_juxta = sum(f[1] for f in features.values())
+    total_load = sum(f[2] for f in features.values())
+    ratios = {
+        "train": target_train / n_total,
+        "val": target_val / n_total,
+        "test": target_test / n_total,
+    }
+    desired_juxta = {s: total_juxta * ratios[s] for s in ("train", "val", "test")}
+    desired_load = {s: total_load * ratios[s] for s in ("train", "val", "test")}
+
+    def _pick_best_split(
+        pid: str,
+        eligible_splits: list[str],
+    ) -> str:
+        _, juxta, load = features[pid]
+
+        def _score(sp: str) -> tuple[float, float, str]:
+            # Costo cuadrático normalizado tras añadir este paciente al split `sp`
+            j_after = juxta_assigned[sp] + juxta
+            l_after = load_assigned[sp] + load
+            j_err = (j_after - desired_juxta[sp]) / max(1.0, desired_juxta[sp])
+            l_err = (l_after - desired_load[sp]) / max(1.0, desired_load[sp])
+            # Priorizar llenar splits con mayor déficit de capacidad relativa
+            cap_ratio = len(assigned[sp]) / float(targets[sp])
+            return (j_err * j_err + l_err * l_err, cap_ratio, sp)
+
+        return min(eligible_splits, key=_score)
+
+    # Fase A: asignar pacientes con subsólidos garantizando >= 1 por split si n_sub >= 3
+    n_sub = len(subsolid_pids)
+    if n_sub >= 3:
+        sub_val = min(targets["val"], max(1, int(round(n_sub * config.val_ratio))))
+        sub_test = min(targets["test"], max(1, int(round(n_sub * config.test_ratio))))
+        while sub_val + sub_test >= n_sub:
+            if sub_val >= sub_test and sub_val > 1:
+                sub_val -= 1
+            elif sub_test > 1:
+                sub_test -= 1
+            else:
                 break
-            # Garantizar que quede al menos 1 paciente para train en cada estrato si es posible
-            if counts[k] + other_counts[k] + 1 <= len(shuffled[k]):
-                counts[k] += 1
-                deficit -= 1
-        # Si aún falta (casos muy pequeños), asignar donde haya espacio libre
-        for k in ranked:
-            if deficit == 0:
-                break
-            if counts[k] + other_counts[k] < len(shuffled[k]):
-                counts[k] += 1
-                deficit -= 1
+        sub_train = n_sub - sub_val - sub_test
+        sub_quota = {"train": sub_train, "val": sub_val, "test": sub_test}
+        sub_used = {"train": 0, "val": 0, "test": 0}
 
-    _distribute_remainder(val_counts, target_val, config.val_ratio, test_counts)
-    _distribute_remainder(test_counts, target_test, config.test_ratio, val_counts)
+        for pid in subsolid_pids:
+            elig = [
+                s
+                for s in ("val", "test", "train")
+                if sub_used[s] < sub_quota[s] and len(assigned[s]) < targets[s]
+            ]
+            chosen = _pick_best_split(pid, elig)
+            assigned[chosen].append(pid)
+            sub_used[chosen] += 1
+            juxta_assigned[chosen] += features[pid][1]
+            load_assigned[chosen] += features[pid][2]
+    else:
+        other_pids = subsolid_pids + other_pids
 
-    train_pids: list[str] = []
-    val_pids: list[str] = []
-    test_pids: list[str] = []
+    # Fase B: asignar pacientes restantes balanceando yuxtavasculares y carga de nódulos
+    # Ordenar primero los que tienen yuxtavascular=1 para distribuirlos equilibradamente
+    other_pids_ordered = sorted(
+        other_pids,
+        key=lambda pid: (-features[pid][1], -features[pid][2], shuffled_pids.index(pid)),
+    )
+    for pid in other_pids_ordered:
+        elig = [s for s in ("train", "val", "test") if len(assigned[s]) < targets[s]]
+        chosen = _pick_best_split(pid, elig)
+        assigned[chosen].append(pid)
+        juxta_assigned[chosen] += features[pid][1]
+        load_assigned[chosen] += features[pid][2]
 
-    for k in keys:
-        pids = shuffled[k]
-        nv = val_counts[k]
-        nt = test_counts[k]
-        val_pids.extend(pids[:nv])
-        test_pids.extend(pids[nv : nv + nt])
-        train_pids.extend(pids[nv + nt :])
-
-    assert len(train_pids) == target_train
-    return sorted(train_pids), sorted(val_pids), sorted(test_pids)
+    return (
+        sorted(assigned["train"]),
+        sorted(assigned["val"]),
+        sorted(assigned["test"]),
+        strategy,
+    )
 
 
 def _summarize_split(manifest_df: pd.DataFrame, split_patients: list[str]) -> dict[str, int]:
@@ -325,8 +346,8 @@ def generate_patient_splits(
     if manifest_df.empty:
         raise ValueError("manifest_df está vacío; no se pueden generar splits.")
 
-    strata, strategy = _build_patient_strata(manifest_df)
-    train_pids, val_pids, test_pids = _allocate_strata_to_splits(strata, config)
+    features = _extract_patient_features(manifest_df)
+    train_pids, val_pids, test_pids, strategy = _allocate_multilabel_splits(features, config)
 
     splits_dict: dict[str, Any] = {
         "seed": int(config.seed),

@@ -1,6 +1,6 @@
 # Segmentación 3D de Nódulos Pulmonares con Contexto Anatómico y Estimación de Incertidumbre para Segunda Lectura en TC
 
-**Estado:** Trabajo en desarrollo (Hito 5 en curso) | Machala, El Oro, Ecuador
+**Estado:** Trabajo en desarrollo (Hito 5 completado — listo para Hito 6) | Machala, El Oro, Ecuador
 
 Ing. Richard Sucuy¹˒² [![Email](https://img.shields.io/badge/Email-4B5563?style=flat-square)](mailto:richarsucuy@hotmail.com) · Ing. Karla Aguilar²˒³ · Est. Josué Malla¹˒²˒⁴ · PhD. Eduardo Tusa¹
 ¹ UTMACH · ² ALIDIA · ³ Beesmart · ⁴ REINTE Club
@@ -96,7 +96,7 @@ flowchart LR
 | **Hito 2** | `[COMPLETADO]` | Localización XML y enlace de contornos por `SOPInstanceUID`. | `1,319` XML revisados (`0` errores), `4` sesiones alineadas sobre DICOM exacto. |
 | **Hito 3** | `[COMPLETADO]` | Consenso inter-lector y reconstrucción de malla 3D (`VTP`/`STL`). | Dice inter-lector `0.8450–0.9041`, error volumétrico de malla `0.68 %`. |
 | **Hito 4** | `[COMPLETADO]` | Pipeline modular (`src/lung_nodule/`), resampling `1³ mm`, QA estratificado y lote piloto. | `50` pacientes, `168` nódulos, `100 %` QA estratificado (`d_diff` máx. `0.389 mm`), `100 %` `mask_complete`, `20` tests en verde. |
-| **Hito 5** | `[EN CURSO]` | Contexto anatómico 4 clases (`TotalSegmentator`), negativos `nonNodule`, atributos XML y splits anti-fuga `70/15/15`. | Contrato cerrado (`docs/hitos/hito-5.md`) + benchmark RTX 4060 (`56.9 s/paciente`, `1.96 GB` VRAM). Cierre: `0` negativos contaminados, `0` fuga entre splits, `100 %` alineación. |
+| **Hito 5** | `[COMPLETADO]` | Contexto anatómico 4 clases (`TotalSegmentator`), negativos `nonNodule`, atributos XML y splits anti-fuga `70/15/15`. | `50` pacientes, `320` muestras (`168` pos., `152` neg.), `0` negativos contaminados, `100 %` `anatomy_patch` (`uint8`, `0..4`), `67` yuxtavasculares (`39.9 %`), splits `34/8/8` (`0` fuga, subsólidos `17/4/2`), `36` tests en verde. |
 | **Hito 6** | `[PENDIENTE]` | Entrenamiento `M1` vs. `M2`, evaluación estratificada, calibración de incertidumbre (`ECE`/`Brier`), estrés a `3 mm`/`5 mm` y test externo *zero-shot* en LNDb. | Dice/HD95 estratificados (aislados vs. yuxtavasculares, sólidos vs. subsólidos), AUC/F1 en `nonNodule`, `ECE`/`Brier` calibrados y evaluación externa sin reentrenamiento. |
 | **Hito 7** | `[PENDIENTE]` | Producto desplegable: servicio de inferencia end-to-end, visor 3D interactivo, reporte clínico experimental con intervalos Lung-RADS y despliegue web reproducible. | Pipeline de inferencia empaquetado, visor 3D funcional por ROI, reporte con intervalos de confianza en diámetro/volumen y despliegue web reproducible. |
 

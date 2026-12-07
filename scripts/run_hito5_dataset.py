@@ -83,6 +83,7 @@ MANIFEST_COLUMNS = [
     "vessel_shell_voxels",
     "vessel_overlap_voxels",
     "is_juxtavascular",
+    "contact_mask_source",
     "subtlety",
     "calcification",
     "sphericity",
@@ -390,8 +391,18 @@ def process_patient_hito5(
         )
         assert extracted.anatomy_patch is not None
 
+        if np.any(extracted.mask_consensus_2de4 > 0):
+            contact_mask = extracted.mask_consensus_2de4
+            contact_mask_source = "consensus"
+        elif np.any(extracted.mask_soft > 0):
+            contact_mask = (extracted.mask_soft > 0).astype(np.uint8)
+            contact_mask_source = "single_reader"
+        else:
+            contact_mask = extracted.mask_consensus_2de4
+            contact_mask_source = "empty"
+
         contact = compute_anatomical_contact(
-            nodule_mask_binary=extracted.mask_consensus_2de4,
+            nodule_mask_binary=contact_mask,
             anatomy_patch=extracted.anatomy_patch,
             shell_dilation_mm=anat_cfg.shell_dilation_mm,
             juxtavascular_threshold=anat_cfg.juxtavascular_contact_threshold,
@@ -450,6 +461,7 @@ def process_patient_hito5(
                 "vessel_shell_voxels": contact.vessel_shell_voxels,
                 "vessel_overlap_voxels": contact.vessel_overlap_voxels,
                 "is_juxtavascular": contact.is_juxtavascular,
+                "contact_mask_source": contact_mask_source,
                 "shell_dilation_mm": anat_cfg.shell_dilation_mm,
                 "juxtavascular_contact_threshold": anat_cfg.juxtavascular_contact_threshold,
                 "juxtavascular_min_shell_voxels": anat_cfg.juxtavascular_min_shell_voxels,
@@ -506,6 +518,7 @@ def process_patient_hito5(
             "vessel_shell_voxels": contact.vessel_shell_voxels,
             "vessel_overlap_voxels": contact.vessel_overlap_voxels,
             "is_juxtavascular": contact.is_juxtavascular,
+            "contact_mask_source": contact_mask_source,
             "output_dir": str(nodule_dir),
         }
         for attr_name in attr_cfg.fields:
@@ -590,6 +603,7 @@ def process_patient_hito5(
             "vessel_shell_voxels": 0,
             "vessel_overlap_voxels": 0,
             "is_juxtavascular": False,
+            "contact_mask_source": "",
             "output_dir": str(neg_dir),
         }
         for attr_name in attr_cfg.fields:

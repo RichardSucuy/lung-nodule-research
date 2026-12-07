@@ -54,7 +54,7 @@ Adicionalmente, en el script exploratorio `08_preparar_parche_3d.py` (archivado 
 
 ## 5. Estado actual verificado
 
-- **Completado:** **Hitos 1, 2, 3 y 4** (Hito 4 oficialmente cerrado con lote piloto de 50 pacientes).
+- **Completado:** **Hitos 1, 2, 3, 4 y 5** (Hito 5 oficialmente cerrado sobre los 50 pacientes piloto con 320 muestras enriquecidas y `splits.json` balanceado sin fuga).
 - **Módulos implementados y probados en `src/lung_nodule/` y `scripts/`:**
   - `resampling.py` (Sub-hito 4.1): remuestreo isotrópico CT (`float32`, `sitkLinear`), máscaras binarias y multiclase (`uint8`, `sitkNearestNeighbor`) y QA estratificado de conservación volumétrica y de diámetro equivalente.
   - `io_dicom.py` (Sub-hito 4.2): carga parametrizable de series CT DICOM en HU (`float32`), localización automática de XML LIDC-IDRI por `StudyInstanceUID`/`SeriesInstanceUID` y parseo de contornos por `SOPInstanceUID`.
@@ -68,12 +68,12 @@ Adicionalmente, en el script exploratorio `08_preparar_parche_3d.py` (archivado 
 - **Suite de verificación (`lung-venv`):**
   - `python -m mypy src tests`: `Success: no issues found in 15 source files`.
   - `python -m ruff check src scripts tests`: `All checks passed!`.
-  - `python -m pytest -q`: **34 passed** (`test_resampling.py`: 7, `test_consensus.py`: 5, `test_metrics.py`: 3, `test_patches.py`: 5, `test_anatomy.py`: 6, `test_xml_negatives.py`: 4, `test_splits.py`: 4).
-- **Sub-hitos 5.1, 5.2, 5.3 y 5.3b completados (`anatomy.py`, `io_dicom.py`, `consensus.py`, `patches.py`, `splits.py`, `configs/preprocess.yaml`):**
-  - **5.1:** remapeo dinámico y validado de `TotalSegmentator 2.18.0` (`task="lung_vessels"`, `ml=True`) hacia el esquema canónico `uint8` (`0..4`), caché comprimida en `data/interim/anatomy/` (`197.70 KB`, recarga en `0.153 s`) y métricas de contacto perinodular (`shell_dilation_mm=2`).
-  - **5.2:** extracción de los 8 atributos radiológicos XML (mediana + conteo de lectores) y de candidatos negativos `nonNodule` con deduplicación euclidiana (`<= 5 mm`) y tope determinista (`max_negatives_per_patient: 4`, `seed: 42`).
-  - **5.3:** splits estratificados por `patient_id` (`70/15/15`, `seed: 42`) en `src/lung_nodule/splits.py` con fallback ante estratos raros y validación anti-fuga.
-  - **5.3b (blindaje pre-batch):** (1) corrección de sesgo de escala en `is_juxtavascular` (`frac >= 0.05 OR overlap > 0 OR shell_voxels >= 25`, corrigiendo `LIDC-IDRI-0001 / nodule_01` a `True` con `134` vóxeles en cáscara y `93` de solapamiento); (2) exclusión de micronódulos `< 3 mm` dentro de parches negativos (`small_nodule_point_inside`, atrapando `1`, `1` y `5` casos contaminados en `0001`, `0011` y `0049`); y (3) priorización de hard negatives por `n_readers` descendente (`[2,2,2,2]`, `[3,3,2,2]`, `[3,3,3,2]`). Pendiente únicamente Sub-hito 5.4.
+  - `python -m pytest -q`: **36 passed** (`test_resampling.py`: 7, `test_consensus.py`: 5, `test_metrics.py`: 3, `test_patches.py`: 6, `test_anatomy.py`: 6, `test_xml_negatives.py`: 4, `test_splits.py`: 5).
+- **Hito 5 completado (`anatomy.py`, `io_dicom.py`, `consensus.py`, `patches.py`, `splits.py`, `scripts/run_hito5_dataset.py`):**
+  - **50 / 50 pacientes** procesados con caché anatómica canónica de 4 clases (`data/interim/anatomy/`), generando **`320` muestras** (`168` positivos: `125` consenso `≥ 2/4` + `43` de 1 lector; `152` negativos limpios `nonNodule` con `0` contaminación positiva y `0` micronódulos `< 3 mm`; `94` descartados por `positive_mask_overlap` y `82` por `small_nodule_point_inside`).
+  - **Integridad:** `320 / 320 (100 %)` de `anatomy_patch.npy` en `uint8` `(64, 64, 64)` `{0..4}`; `168 / 168 (100 %)` de cobertura en los 8 atributos XML (`145` sólidos / `23` subsólidos).
+  - **Contacto yuxtavascular (`contact_mask_source`):** `67 / 168 (39.88 %)` positivos (`52/125 = 41.60 %` en `consensus`; `15/43 = 34.88 %` en `single_reader`).
+  - **Splits anti-fuga (`data/processed/splits.json`, `seed=42`, `0` fuga, `50/50` cobertura):** `train` (`34` pac., `110` pos., `107` neg., `43` juxta, `17` subsólidos), `val` (`8` pac., `28` pos., `20` neg., `11` juxta, `4` subsólidos), `test` (`8` pac., `30` pos., `25` neg., `13` juxta, `2` subsólidos).
 - **Decisión arquitectónica (evolución del Hito 5):** Antes de entrenar modelos de Deep Learning, el **Hito 5** evoluciona hacia la construcción del **dataset enriquecido multi-canal y libre de fuga**: contexto anatómico de 4 clases en caché intermedia (`data/interim/anatomy/`), extracción de negativos difíciles reales (`nonNodule` de los XML con 0 contaminación positiva), agregación de atributos radiológicos XML (para análisis estratificado sólidos vs. subsólidos y aislados vs. yuxtavasculares), splits estrictos por paciente (`70/15/15`, `seed: 42`) y diseño preparado para robustez ante dominio y cortes gruesos.
 - **Estado de Deep Learning:** Todavía **no** se ha implementado, entrenado ni evaluado ningún modelo de Deep Learning propio (pasa al Hito 6 tras cerrar el dataset enriquecido del Hito 5).
 
@@ -84,6 +84,6 @@ Adicionalmente, en el script exploratorio `08_preparar_parche_3d.py` (archivado 
 | Hito | Objetivo principal | Estado |
 | :--- | :--- | :--- |
 | **Hito 4** | Pipeline modular, remuestreo isotrópico `1×1×1 mm` y lote piloto de 50 pacientes (`168` nódulos, `100 %` QA y `mask_complete`). | **Completado** |
-| **Hito 5** | Contexto anatómico de 4 clases (`TotalSegmentator`), negativos difíciles `nonNodule`, atributos radiológicos XML y splits anti-fuga `70/15/15` (`docs/hitos/hito-5.md`). | **En curso** (contrato y benchmark RTX 4060 listos) |
+| **Hito 5** | Contexto anatómico de 4 clases (`TotalSegmentator`), negativos difíciles `nonNodule`, atributos radiológicos XML y splits anti-fuga `70/15/15` (`docs/hitos/hito-5.md`). | **Completado** (`50` pac., `320` muestras, `36` tests) |
 | **Hito 6** | Línea base 3D U-Net y modelos con contexto anatómico vascular/vías aéreas (evaluación estratificada aislados vs. yuxtavasculares, sólidos vs. subsólidos y robustez ante cortes gruesos). | Propuesto |
 | **Hito 7** | Estimación de incertidumbre, calibración contra variabilidad inter-lector (`mask_soft`) y comparativa reproducible. | Propuesto |
