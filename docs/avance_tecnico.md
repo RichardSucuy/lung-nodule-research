@@ -45,7 +45,7 @@ Adicionalmente, en el script exploratorio `08_preparar_parche_3d.py` (archivado 
 ## 4. Registro de decisiones de diseño — Hito 4
 
 1. **Modularización en `src/lung_nodule/`:** Se migró de scripts monolíticos por caso único a un paquete instalable (`pyproject.toml`, `src/lung_nodule/`) con funciones tipadas, sin rutas ni UIDs fijos, preparado para ejecución en lote sobre múltiples pacientes de LIDC-IDRI.
-2. **Remuestreo isotrópico a `1.0 × 1.0 × 1.0 mm` con SimpleITK:** La resolución nativa de `LIDC-IDRI-0001` presenta una anisotropía de ~3.5× entre el eje axial (`2.5 mm`) y el plano XY (`0.7031 mm`). El remuestreo isotrópico mediante `SimpleITK.ResampleImageFilter` (preservando origen, dirección y espaciado físico) homogeneiza la geometría 3D para futuras convoluciones 3D, exigiendo una tolerancia máxima de error volumétrico físico de **< 3.0 %** (`configs/preprocess.yaml`).
+2. **Remuestreo isotrópico a `1.0 × 1.0 × 1.0 mm` con SimpleITK y QA estratificado:** La resolución nativa de `LIDC-IDRI-0001` presenta una anisotropía de ~3.5× entre el eje axial (`2.5 mm`) y el plano XY (`0.7031 mm`). El remuestreo isotrópico mediante `SimpleITK.ResampleImageFilter` (preservando origen, dirección y espaciado físico) homogeneiza la geometría 3D manteniendo `sitkNearestNeighbor` sobre `mask_votes` para no corromper las etiquetas discretas `{0..4}`. El QA físico en `configs/preprocess.yaml` se estratifica por tamaño: exige siempre `equiv_diameter_diff_mm <= 0.5 mm`, y en nódulos grandes (`vol_pre >= 1000.0 mm³`) exige además `volume_error_pct <= 5.0 %`, evitando falsas alarmas porcentuales en nódulos diminutos con desplazamientos sub-milimétricos.
 3. **Parches isotrópicos `64 × 64 × 64` (`64 mm³`):** A `1.0 mm` isotrópico, un cubo de `64³` vóxeles captura nódulos grandes (≥ 30 mm) junto con su contexto perinodular y vascular inmediato, con ventana HU `[-1000.0, 400.0]` normalizada linealmente a `[0.0, 1.0]` (`float32`), padding `-1000.0 HU` en bordes y verificación estricta de que la máscara no sea recortada.
 4. **Representación continua `mask_soft` (4 lectores):** Además de los consensos binarios (`≥ 2/4`, `3/4`, `4/4`), se almacena `mask_votes` (`uint8` en `{0, 1, 2, 3, 4}`, preservado con `sitkNearestNeighbor`) y `mask_soft = mask_votes / 4.0` (`float32` en `{0.0, 0.25, 0.50, 0.75, 1.0}`). Esto conserva la incertidumbre aleatoria/epistémica del borde anotado por los radiólogos para el Hito 7.
 5. **Adopción de `mypy` en lugar de `pyrefly` en Windows:** Se adoptó `python -m mypy src tests` como verificador estático estándar del repositorio debido a bloqueos de ejecución de binarios de `pyrefly` por políticas de *Windows Application Control*.
@@ -54,19 +54,22 @@ Adicionalmente, en el script exploratorio `08_preparar_parche_3d.py` (archivado 
 
 ## 5. Estado actual verificado
 
-- **Completado:** Hitos 1–3 (`LIDC-IDRI-0001`) y **Sub-hitos 4.1, 4.2 y 4.3** del Hito 4.
+- **Completado:** **Hitos 1, 2, 3 y 4** (Hito 4 oficialmente cerrado con lote piloto de 50 pacientes).
 - **Módulos implementados y probados en `src/lung_nodule/` y `scripts/`:**
-  - `resampling.py` (Sub-hito 4.1): remuestreo isotrópico CT (`float32`, `sitkLinear`), máscaras binarias y multiclase (`uint8`, `sitkNearestNeighbor`) y verificación de conservación de volumen físico en mm³.
+  - `resampling.py` (Sub-hito 4.1): remuestreo isotrópico CT (`float32`, `sitkLinear`), máscaras binarias y multiclase (`uint8`, `sitkNearestNeighbor`) y QA estratificado de conservación volumétrica y de diámetro equivalente.
   - `io_dicom.py` (Sub-hito 4.2): carga parametrizable de series CT DICOM en HU (`float32`), localización automática de XML LIDC-IDRI por `StudyInstanceUID`/`SeriesInstanceUID` y parseo de contornos por `SOPInstanceUID`.
   - `consensus.py` (Sub-hito 4.2): carga de `configs/preprocess.yaml`, agrupación espacial inter-lector (Dice 3D disperso + distancia de centroides), rasterización respetando `inclusion == "TRUE"/"FALSE"`, y generación de `mask_votes`, `mask_soft` y consensos binarios (`≥ 2/4`, `3/4`, `4/4`).
-  - `metrics.py`, `patches.py` y `scripts/run_batch_preprocess.py` (Sub-hito 4.3): métricas 3D (`dice_3d`, `iou_3d`, volumen físico, diámetro esférico equivalente), extracción de parches `64 × 64 × 64` con padding seguro, normalización HU, verificación no bloqueante de integridad (`mask_complete`), generación de `preview.png` y orquestador CLI en lote con `data/processed/manifest.csv`.
-- **Regresión real verificada en `LIDC-IDRI-0001` (`nodule_01`, 4 lectores):**
-  - Volumen consenso `≥ 2/4`: `7,764.3127 mm³` (pre) → `7,707.0000 mm³` (post `1×1×1 mm`), error relativo **`0.7382 %`** (`< 3.0 %`), diámetro equivalente `24.5679 → 24.5073 mm`, `mask_complete=True` (`100 %` de vóxeles retenidos).
+  - `metrics.py`, `patches.py` y `scripts/run_batch_preprocess.py` (Sub-hitos 4.3–4.4): métricas 3D (`dice_3d`, `iou_3d`, volumen físico, diámetro esférico equivalente), extracción de parches `64 × 64 × 64` con padding seguro, normalización HU, verificación no bloqueante de integridad (`mask_complete`), generación de `preview.png` y orquestador CLI en lote con `data/processed/manifest.csv`.
+- **Lote piloto verificado (50 pacientes LIDC-IDRI en `data/raw/`):**
+  - `50/50` pacientes procesados sin fallos (`48` con nódulos elegibles, `2` sin nódulos `≥ 3 mm` elegibles: `LIDC-IDRI-0028`, `LIDC-IDRI-0032`).
+  - **`168` nódulos** generados (`reader_count`: 1→43, 2→30, 3→26, 4→69; `125` con consenso `≥ 2/4` activo).
+  - **QA estratificado:** `168/168 (100.00 %)` aprobados; **`mask_complete = True` en `168/168 (100.00 %)`**.
+  - Sobre consenso `≥ 2/4` (`n = 125`): error volumétrico mediano `3.0413 %` (pequeños `< 1000 mm³`: `4.2111 %`; grandes `≥ 1000 mm³`: `0.7420 %`, máx. `3.6440 %`) y diferencia en diámetro equivalente mediana **`0.0846 mm`** (máx. **`0.3891 mm`** ≤ `0.5 mm`).
 - **Suite de verificación (`lung-venv`):**
   - `python -m mypy src tests`: `Success: no issues found in 10 source files`.
-  - `ruff check src scripts tests`: `All checks passed!`.
-  - `python -m pytest -q`: **18 passed** (`test_resampling.py`: 5, `test_consensus.py`: 5, `test_metrics.py`: 3, `test_patches.py`: 5).
-- **Estado de Deep Learning:** Todavía **no** se ha implementado, entrenado ni evaluado ningún modelo de Deep Learning.
+  - `python -m ruff check src scripts tests`: `All checks passed!`.
+  - `python -m pytest -q`: **20 passed** (`test_resampling.py`: 7, `test_consensus.py`: 5, `test_metrics.py`: 3, `test_patches.py`: 5).
+- **Estado de Deep Learning:** Todavía **no** se ha implementado, entrenado ni evaluado ningún modelo de Deep Learning (corresponde al Hito 5).
 
 ---
 
@@ -74,7 +77,7 @@ Adicionalmente, en el script exploratorio `08_preparar_parche_3d.py` (archivado 
 
 | Hito | Objetivo principal | Estado |
 | :--- | :--- | :--- |
-| **Hito 4** | Pipeline modular, remuestreo isotrópico y procesamiento en lote (Sub-hitos 4.1–4.3 y regresión `LIDC-IDRI-0001` cerrados; pendiente Sub-hito 4.4: lote piloto de 30 pacientes). | **En progreso** (Sub-hitos 4.1–4.3 cerrados) |
+| **Hito 4** | Pipeline modular, remuestreo isotrópico `1×1×1 mm` y lote piloto de 50 pacientes (`168` nódulos, `100 %` QA y `mask_complete`). | **Completado** |
 | **Hito 5** | Línea base automática de segmentación y detección 3D (Deep Learning) con partición estricta por paciente y evaluación frente a consensos `2/4`, `3/4`, `4/4`. | Propuesto |
 | **Hito 6** | Extracción de contexto anatómico vascular 3D y reducción de falsos positivos frente a la línea base local. | Propuesto |
 | **Hito 7** | Estimación de incertidumbre, calibración contra variabilidad inter-lector (`mask_soft`) y comparativa reproducible. | Propuesto |

@@ -25,7 +25,9 @@ def test_load_configs_from_preprocess_yaml() -> None:
     intensity_cfg, patch_cfg = load_patch_and_intensity_configs(config_path)
 
     assert resamp_cfg.target_spacing_mm == (1.0, 1.0, 1.0)
-    assert resamp_cfg.max_volume_error_pct == 3.0
+    assert resamp_cfg.max_equiv_diameter_diff_mm == 0.5
+    assert resamp_cfg.large_nodule_min_vol_mm3 == 1000.0
+    assert resamp_cfg.large_nodule_max_volume_error_pct == 5.0
     assert intensity_cfg.hu_min == -1000.0
     assert intensity_cfg.hu_max == 400.0
     assert patch_cfg.size_zyx == (64, 64, 64)

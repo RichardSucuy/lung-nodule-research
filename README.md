@@ -51,13 +51,13 @@ notebooks/                   Exploración experimental
 outputs/                     Artefactos generados por scripts exploratorios, no versionados
 scripts/
 ├── legacy_single_case/      Scripts exploratorios validados de los Hitos 1–3 (01..08)
-└── run_batch_preprocess.py  Orquestador en lote del Hito 4 (pendiente)
+└── run_batch_preprocess.py  Orquestador CLI en lote del Hito 4
 src/lung_nodule/             Paquete modular y tipado del pipeline
 ├── io_dicom.py              Carga DICOM en HU y localización/parseo XML LIDC-IDRI
-├── resampling.py            Remuestreo isotrópico 1×1×1 mm (SimpleITK) y verificación volumétrica
+├── resampling.py            Remuestreo isotrópico 1×1×1 mm (SimpleITK) y QA estratificado
 ├── consensus.py             Agrupación inter-lector, mask_votes, mask_soft y consensos binarios
-├── patches.py               Extracción de parches 64×64×64 (pendiente)
-└── metrics.py               Métricas de evaluación volumétrica/superficial (pendiente)
+├── patches.py               Extracción de parches 64×64×64, normalización HU y preview.png
+└── metrics.py               Métricas 3D (Dice, IoU, volumen físico, diámetro equivalente)
 tests/                       Pruebas unitarias (pytest)
 GEMINI.md                    Reglas, invariantes científicos y protocolo de trabajo
 pyproject.toml               Empaquetado y configuración de pytest, ruff y mypy
@@ -79,11 +79,11 @@ El desarrollo utiliza **Windows**, **Python 3.12.9** y el entorno virtual local 
 
 ```powershell
 .\lung-venv\Scripts\python.exe -m mypy src tests
-.\lung-venv\Scripts\ruff.exe check src scripts tests
-.\lung-venv\Scripts\pytest.exe -q
+.\lung-venv\Scripts\python.exe -m ruff check src scripts tests
+.\lung-venv\Scripts\python.exe -m pytest -q
 ```
 
-Estado verificado actual de la suite: `mypy` sin errores (8 archivos), `ruff` sin errores y `pytest` con **10 pruebas aprobadas**.
+Estado verificado actual de la suite: `mypy` sin errores (10 archivos), `ruff` sin errores y `pytest` con **20 pruebas aprobadas**.
 
 ## Estado de hitos
 
@@ -92,7 +92,7 @@ Estado verificado actual de la suite: `mypy` sin errores (8 archivos), `ruff` si
 | **Hito 1** | Reconstrucción y validación del volumen CT (`LIDC-IDRI-0001`) | Completado | [hito-1.md](docs/hitos/hito-1.md) |
 | **Hito 2** | Localización de XML y alineación de contornos por `SOPInstanceUID` | Completado | [hito-2.md](docs/hitos/hito-2.md) |
 | **Hito 3** | Agrupación inter-lector (Dice `0.8450–0.9041`), consenso y malla 3D (`0.68 %` error) | Completado | [hito-3.md](docs/hitos/hito-3.md) |
-| **Hito 4** | Pipeline modular, remuestreo isotrópico `1×1×1 mm` y procesamiento en lote | **En progreso** (4.1 y 4.2 verificados; faltan `patches.py`, `metrics.py`, `run_batch_preprocess.py`, regresión y lote piloto) | [hito-4.md](docs/hitos/hito-4.md) |
+| **Hito 4** | Pipeline modular, remuestreo isotrópico `1×1×1 mm` y lote piloto (50 pacientes, `168` nódulos, `100 %` QA estratificado y `mask_complete`) | **Completado** | [hito-4.md](docs/hitos/hito-4.md) |
 | **Hito 5** | Línea base de detección y segmentación automática 3D (Deep Learning) | Pendiente | — |
 | **Hito 6** | Contexto anatómico vascular 3D y reducción de falsos positivos | Pendiente | — |
 | **Hito 7** | Estimación de incertidumbre y comparación frente a líneas base | Pendiente | — |
@@ -101,7 +101,7 @@ Para el detalle completo de métricas verificadas y decisiones de arquitectura, 
 
 ## Limitaciones actuales
 
-- Los resultados sobre datos reales corresponden todavía a un único caso (`LIDC-IDRI-0001`); el procesamiento en lote de 30 pacientes está en construcción dentro del Hito 4.
+- El lote piloto procesado cubre 50 pacientes de LIDC-IDRI (`168` nódulos); la expansión a una cohorte mayor y el entrenamiento de modelos corresponde al Hito 5.
 - No existe aún ningún modelo de Deep Learning entrenado ni evaluado.
 - No se ha realizado validación externa ni clínica.
 

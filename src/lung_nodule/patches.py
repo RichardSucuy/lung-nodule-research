@@ -19,10 +19,12 @@ Shape3D = tuple[int, int, int]
 
 @dataclass(frozen=True)
 class ResamplingConfig:
-    """Parámetros de remuestreo (sección `resampling` en preprocess.yaml)."""
+    """Parámetros de remuestreo y QA estratificado (sección `resampling` en preprocess.yaml)."""
 
     target_spacing_mm: Spacing3D = (1.0, 1.0, 1.0)
-    max_volume_error_pct: float = 3.0
+    max_equiv_diameter_diff_mm: float = 0.5
+    large_nodule_min_vol_mm3: float = 1000.0
+    large_nodule_max_volume_error_pct: float = 5.0
 
 
 @dataclass(frozen=True)
@@ -88,7 +90,11 @@ def load_resampling_config(config_path: Path) -> ResamplingConfig:
     )
     return ResamplingConfig(
         target_spacing_mm=target_spacing,
-        max_volume_error_pct=float(raw.get("max_volume_error_pct", 3.0)),
+        max_equiv_diameter_diff_mm=float(raw.get("max_equiv_diameter_diff_mm", 0.5)),
+        large_nodule_min_vol_mm3=float(raw.get("large_nodule_min_vol_mm3", 1000.0)),
+        large_nodule_max_volume_error_pct=float(
+            raw.get("large_nodule_max_volume_error_pct", 5.0)
+        ),
     )
 
 

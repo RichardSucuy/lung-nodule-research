@@ -82,16 +82,19 @@ def test_resample_anisotropic_sphere_preserves_volume_and_axes() -> None:
     unique_values = set(np.unique(resampled_mask).tolist())
     assert unique_values == {0, 1}
 
-    # Conservación de volumen físico (< 3 % de error)
+    # Conservación de volumen físico (< 3 % de error) y criterio QA estratificado
     check = verify_volume_conservation(
         mask_before_zyx=mask,
         spacing_before_zyx=orig_spacing,
         mask_after_zyx=resampled_mask,
         spacing_after_zyx=target_spacing,
-        max_error_pct=3.0,
+        max_equiv_diameter_diff_mm=0.5,
+        large_nodule_min_vol_mm3=1000.0,
+        large_nodule_max_volume_error_pct=5.0,
     )
     assert check.passed
     assert check.rel_error_pct < 3.0
+    assert check.equiv_diameter_diff_mm <= 0.5
     assert check.volume_before_mm3 > 0.0
     assert check.volume_after_mm3 > 0.0
 
@@ -162,3 +165,46 @@ def test_resample_mask_preserves_multiclass_labels() -> None:
     assert out_spacing == target_spacing
     assert resampled.dtype == np.uint8
     assert set(np.unique(resampled).tolist()) == {0, 1, 2, 3, 4}
+
+
+def test_stratified_qa_small_nodule_diameter_threshold() -> None:
+    """Nódulo pequeño (<1000 mm³): aprueba si d_diff<=0.5 mm (aunque err%>5%) y falla si >0.5 mm."""
+    # Caso aprobado: 100 mm³ -> 115 mm³ (err = 15%, pero d_pre=5.76 mm -> d_post=6.03 mm, diff=0.27)
+    m_before = np.zeros((10, 10, 10), dtype=np.uint8)
+    m_before[:10, :10, 0] = 1  # 100 vóxeles a 1 mm³ = 100 mm³
+    m_after_ok = np.zeros((10, 10, 10), dtype=np.uint8)
+    m_after_ok.ravel()[:115] = 1  # 115 mm³
+
+    ok_check = verify_volume_conservation(
+        m_before, (1.0, 1.0, 1.0), m_after_ok, (1.0, 1.0, 1.0)
+    )
+    assert ok_check.rel_error_pct > 5.0
+    assert ok_check.equiv_diameter_diff_mm <= 0.5
+    assert ok_check.passed is True
+
+    # Caso fallido: 100 mm³ -> 160 mm³ (d_pre=5.76 mm -> d_post=6.74 mm, diff=0.98 > 0.5 mm)
+    m_after_bad = np.zeros((10, 10, 10), dtype=np.uint8)
+    m_after_bad.ravel()[:160] = 1
+
+    bad_check = verify_volume_conservation(
+        m_before, (1.0, 1.0, 1.0), m_after_bad, (1.0, 1.0, 1.0)
+    )
+    assert bad_check.equiv_diameter_diff_mm > 0.5
+    assert bad_check.passed is False
+
+
+def test_stratified_qa_large_nodule_volume_threshold() -> None:
+    """Nódulo grande (>=1000 mm³): falla si vol_err > 5 % incluso cuando d_diff <= 0.5 mm."""
+    # 1200 mm³ -> 1290 mm³: err = 7.5% (> 5%), pero d_pre=13.18 mm -> d_post=13.51 mm (diff=0.32)
+    m_before = np.zeros((20, 20, 20), dtype=np.uint8)
+    m_before.ravel()[:1200] = 1
+    m_after_bad = np.zeros((20, 20, 20), dtype=np.uint8)
+    m_after_bad.ravel()[:1290] = 1
+
+    bad_check = verify_volume_conservation(
+        m_before, (1.0, 1.0, 1.0), m_after_bad, (1.0, 1.0, 1.0)
+    )
+    assert bad_check.volume_before_mm3 >= 1000.0
+    assert bad_check.equiv_diameter_diff_mm <= 0.5
+    assert bad_check.rel_error_pct > 5.0
+    assert bad_check.passed is False

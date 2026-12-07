@@ -17,7 +17,6 @@ from lung_nodule.consensus import (
     load_preprocess_configs,
 )
 from lung_nodule.io_dicom import find_lidc_xml, load_ct_series, parse_lidc_xml_contours
-from lung_nodule.metrics import equivalent_spherical_diameter_mm
 from lung_nodule.patches import (
     extract_nodule_patch,
     load_patch_and_intensity_configs,
@@ -38,8 +37,10 @@ MANIFEST_COLUMNS = [
     "volume_pre_mm3",
     "volume_post_mm3",
     "volume_error_pct",
-    "volume_check_passed",
+    "equiv_diameter_pre_mm",
     "equiv_diameter_post_mm",
+    "equiv_diameter_diff_mm",
+    "volume_check_passed",
     "union_retained_fraction",
     "consensus_2de4_retained_fraction",
     "mask_complete",
@@ -165,7 +166,9 @@ def process_patient(
             spacing_before_zyx=ct_data.spacing_zyx,
             mask_after_zyx=post_consensus_2de4_full,
             spacing_after_zyx=iso_spacing,
-            max_error_pct=resamp_cfg.max_volume_error_pct,
+            max_equiv_diameter_diff_mm=resamp_cfg.max_equiv_diameter_diff_mm,
+            large_nodule_min_vol_mm3=resamp_cfg.large_nodule_min_vol_mm3,
+            large_nodule_max_volume_error_pct=resamp_cfg.large_nodule_max_volume_error_pct,
         )
 
         extracted = extract_nodule_patch(
@@ -192,9 +195,6 @@ def process_patient(
             consensus_threshold=2,
         )
 
-        diam_pre_mm = equivalent_spherical_diameter_mm(vol_check.volume_before_mm3)
-        diam_post_mm = equivalent_spherical_diameter_mm(vol_check.volume_after_mm3)
-
         metadata: dict[str, Any] = {
             "patient_id": patient_id,
             "nodule_id": nodule_name,
@@ -219,10 +219,13 @@ def process_patient(
                 "volume_after_mm3": round(vol_check.volume_after_mm3, 4),
                 "abs_error_mm3": round(vol_check.abs_error_mm3, 4),
                 "rel_error_pct": round(vol_check.rel_error_pct, 4),
-                "max_error_pct": vol_check.max_error_pct,
+                "equiv_diameter_pre_mm": round(vol_check.equiv_diameter_pre_mm, 4),
+                "equiv_diameter_post_mm": round(vol_check.equiv_diameter_post_mm, 4),
+                "equiv_diameter_diff_mm": round(vol_check.equiv_diameter_diff_mm, 4),
+                "max_equiv_diameter_diff_mm": vol_check.max_equiv_diameter_diff_mm,
+                "large_nodule_min_vol_mm3": vol_check.large_nodule_min_vol_mm3,
+                "large_nodule_max_volume_error_pct": vol_check.large_nodule_max_volume_error_pct,
                 "passed": vol_check.passed,
-                "equiv_diameter_before_mm": round(diam_pre_mm, 4),
-                "equiv_diameter_after_mm": round(diam_post_mm, 4),
             },
             "patch_bounds": {
                 "center_zyx": list(extracted.center_zyx),
@@ -264,8 +267,10 @@ def process_patient(
             "volume_pre_mm3": round(vol_check.volume_before_mm3, 4),
             "volume_post_mm3": round(vol_check.volume_after_mm3, 4),
             "volume_error_pct": round(vol_check.rel_error_pct, 4),
+            "equiv_diameter_pre_mm": round(vol_check.equiv_diameter_pre_mm, 4),
+            "equiv_diameter_post_mm": round(vol_check.equiv_diameter_post_mm, 4),
+            "equiv_diameter_diff_mm": round(vol_check.equiv_diameter_diff_mm, 4),
             "volume_check_passed": vol_check.passed,
-            "equiv_diameter_post_mm": round(diam_post_mm, 4),
             "union_retained_fraction": round(extracted.union_integrity.retained_fraction, 6),
             "consensus_2de4_retained_fraction": round(
                 extracted.consensus_2de4_integrity.retained_fraction, 6
@@ -277,9 +282,10 @@ def process_patient(
 
         print(
             f"[{patient_id} | {nodule_name}] lectores={group.reader_count} | "
-            f"vol_2de4 pre={vol_check.volume_before_mm3:.2f} mm3 -> "
+            f"vol_2de4 pre={vol_check.volume_before_mm3:.2f} -> "
             f"post={vol_check.volume_after_mm3:.2f} mm3 "
-            f"(err={vol_check.rel_error_pct:.2f}%, pass={vol_check.passed}) | "
+            f"(err={vol_check.rel_error_pct:.2f}%, "
+            f"d_diff={vol_check.equiv_diameter_diff_mm:.3f} mm, pass={vol_check.passed}) | "
             f"mask_complete={extracted.mask_complete}"
         )
 

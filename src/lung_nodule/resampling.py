@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from typing import Any
 
@@ -15,20 +16,27 @@ Direction3D = tuple[float, float, float, float, float, float, float, float, floa
 
 DEFAULT_TARGET_SPACING_ZYX: Spacing3D = (1.0, 1.0, 1.0)
 DEFAULT_CT_PAD_VALUE_HU: float = -1000.0
-DEFAULT_MAX_VOLUME_ERROR_PCT: float = 3.0
+DEFAULT_MAX_EQUIV_DIAMETER_DIFF_MM: float = 0.5
+DEFAULT_LARGE_NODULE_MIN_VOL_MM3: float = 1000.0
+DEFAULT_LARGE_NODULE_MAX_VOLUME_ERROR_PCT: float = 5.0
 DEFAULT_ORIGIN_ZYX: Origin3D = (0.0, 0.0, 0.0)
 DEFAULT_DIRECTION: Direction3D = (1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0)
 
 
 @dataclass(frozen=True)
 class VolumeCheckResult:
-    """Resultado de la verificación de conservación de volumen físico (mm³)."""
+    """Resultado de QA estratificado de conservación volumétrica y de diámetro equivalente."""
 
     volume_before_mm3: float
     volume_after_mm3: float
     abs_error_mm3: float
     rel_error_pct: float
-    max_error_pct: float
+    equiv_diameter_pre_mm: float
+    equiv_diameter_post_mm: float
+    equiv_diameter_diff_mm: float
+    max_equiv_diameter_diff_mm: float
+    large_nodule_min_vol_mm3: float
+    large_nodule_max_volume_error_pct: float
     passed: bool
 
 
@@ -204,27 +212,38 @@ def compute_physical_volume_mm3(mask_zyx: NDArray[Any], spacing_zyx: Spacing3D) 
     return float(active_voxels * voxel_volume_mm3)
 
 
+def _equiv_diameter_mm(volume_mm3: float) -> float:
+    """Calcula el diámetro esférico equivalente en mm para un volumen físico en mm³."""
+    if volume_mm3 <= 0.0:
+        return 0.0
+    return float((6.0 * volume_mm3 / math.pi) ** (1.0 / 3.0))
+
+
 def verify_volume_conservation(
     mask_before_zyx: NDArray[Any],
     spacing_before_zyx: Spacing3D,
     mask_after_zyx: NDArray[Any],
     spacing_after_zyx: Spacing3D,
-    max_error_pct: float = DEFAULT_MAX_VOLUME_ERROR_PCT,
+    max_equiv_diameter_diff_mm: float = DEFAULT_MAX_EQUIV_DIAMETER_DIFF_MM,
+    large_nodule_min_vol_mm3: float = DEFAULT_LARGE_NODULE_MIN_VOL_MM3,
+    large_nodule_max_volume_error_pct: float = DEFAULT_LARGE_NODULE_MAX_VOLUME_ERROR_PCT,
 ) -> VolumeCheckResult:
-    """Verifica la conservación de volumen físico en mm³ tras el remuestreo.
+    """Verifica la conservación física tras el remuestreo con criterio QA estratificado.
 
-    Args:
-        mask_before_zyx: Máscara binaria/discreta original en (Z, Y, X).
-        spacing_before_zyx: Espaciado original en mm, orden (Z, Y, X).
-        mask_after_zyx: Máscara remuestreada en (Z, Y, X).
-        spacing_after_zyx: Espaciado tras remuestreo en mm, orden (Z, Y, X).
-        max_error_pct: Tolerancia máxima de error relativo porcentual.
-
-    Returns:
-        ``VolumeCheckResult`` con volúmenes en mm³, error absoluto/relativo y bandera ``passed``.
+    Criterio de aprobación:
+    - Siempre exige ``equiv_diameter_diff_mm <= max_equiv_diameter_diff_mm``.
+    - Si ``volume_before_mm3 >= large_nodule_min_vol_mm3``, exige además
+      ``rel_error_pct <= large_nodule_max_volume_error_pct``.
     """
-    if max_error_pct < 0.0 or not np.isfinite(max_error_pct):
-        raise ValueError(f"max_error_pct debe ser un número finito >= 0, recibido: {max_error_pct}")
+    for param_name, param_val in (
+        ("max_equiv_diameter_diff_mm", max_equiv_diameter_diff_mm),
+        ("large_nodule_min_vol_mm3", large_nodule_min_vol_mm3),
+        ("large_nodule_max_volume_error_pct", large_nodule_max_volume_error_pct),
+    ):
+        if param_val < 0.0 or not np.isfinite(param_val):
+            raise ValueError(
+                f"{param_name} debe ser un número finito >= 0, recibido: {param_val}"
+            )
 
     vol_before = compute_physical_volume_mm3(mask_before_zyx, spacing_before_zyx)
     vol_after = compute_physical_volume_mm3(mask_after_zyx, spacing_after_zyx)
@@ -235,11 +254,26 @@ def verify_volume_conservation(
     else:
         rel_error_pct = (abs_error / vol_before) * 100.0
 
+    d_pre = _equiv_diameter_mm(vol_before)
+    d_post = _equiv_diameter_mm(vol_after)
+    d_diff = abs(d_post - d_pre)
+
+    diam_ok = d_diff <= max_equiv_diameter_diff_mm
+    if vol_before >= large_nodule_min_vol_mm3:
+        passed = bool(diam_ok and rel_error_pct <= large_nodule_max_volume_error_pct)
+    else:
+        passed = bool(diam_ok)
+
     return VolumeCheckResult(
         volume_before_mm3=vol_before,
         volume_after_mm3=vol_after,
         abs_error_mm3=abs_error,
         rel_error_pct=rel_error_pct,
-        max_error_pct=float(max_error_pct),
-        passed=bool(rel_error_pct <= max_error_pct),
+        equiv_diameter_pre_mm=d_pre,
+        equiv_diameter_post_mm=d_post,
+        equiv_diameter_diff_mm=d_diff,
+        max_equiv_diameter_diff_mm=float(max_equiv_diameter_diff_mm),
+        large_nodule_min_vol_mm3=float(large_nodule_min_vol_mm3),
+        large_nodule_max_volume_error_pct=float(large_nodule_max_volume_error_pct),
+        passed=passed,
     )

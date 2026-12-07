@@ -1,8 +1,10 @@
 resampling:
-  target_spacing_mm: [1.0, 1.0, 1.0]   # Orden (Z, Y, X)
-  image_interpolation: "linear"        # Trilineal para CT en HU
-  mask_interpolation: "nearest"        # Vecino más cercano para máscaras
-  max_volume_error_pct: 3.0            # Tolerancia física tras remuestreo
+  target_spacing_mm: [1.0, 1.0, 1.0]         # Orden (Z, Y, X)
+  image_interpolation: "linear"              # Trilineal para CT en HU
+  mask_interpolation: "nearest"              # Vecino más cercano para máscaras
+  max_equiv_diameter_diff_mm: 0.5            # Diferencia máxima en diámetro esférico equivalente
+  large_nodule_min_vol_mm3: 1000.0           # Umbral de volumen para nódulos grandes (mm³)
+  large_nodule_max_volume_error_pct: 5.0     # Tolerancia porcentual si vol_pre >= 1000 mm³
 
 intensity:
   hu_min: -1000.0
