@@ -41,7 +41,7 @@ Migrar la lógica validada de los scripts `01..08` (ahora en `scripts/legacy_sin
 
 ## 5. Resultados Verificados
 
-### Completado y verificado (Sub-hitos 4.1 y 4.2)
+### Completado y verificado (Sub-hitos 4.1, 4.2 y 4.3)
 
 - **Sub-hito 4.1 — Remuestreo isotrópico (`src/lung_nodule/resampling.py`, `tests/test_resampling.py`):**
   - Implementadas `resample_ct_volume` (`float32`, `sitkLinear`), `resample_mask_volume` (`uint8`, `sitkNearestNeighbor`), `compute_physical_volume_mm3` y `verify_volume_conservation`.
@@ -49,15 +49,20 @@ Migrar la lógica validada de los scripts `01..08` (ahora en `scripts/legacy_sin
 - **Sub-hito 4.2 — I/O DICOM/XML y consenso (`src/lung_nodule/io_dicom.py`, `src/lung_nodule/consensus.py`, `tests/test_consensus.py`):**
   - Implementada carga parametrizable de series CT en HU (`float32`), búsqueda automática de XML LIDC-IDRI por `StudyInstanceUID`/`SeriesInstanceUID`, parseo de contornos vinculados por `SOPInstanceUID`, agrupación inter-lector leída desde `configs/preprocess.yaml`, rasterización con `inclusion == "TRUE"/"FALSE"` y generación de `mask_votes` (`0..4`), `mask_soft` (`0.0..1.0`) y consensos binarios (`≥ 2/4`, `3/4`, `4/4`).
   - Verificadas **5 pruebas unitarias**: carga de `configs/preprocess.yaml`, agrupación multi-lector y separación entre lesiones/sesiones, exclusión invariante al orden con `inclusion == "FALSE"`, y rangos exactos/monotonicidad de votos, mapa suave y consensos binarios.
+- **Sub-hito 4.3 — Métricas, parches 3D, CLI en lote y regresión `LIDC-IDRI-0001` (`src/lung_nodule/metrics.py`, `src/lung_nodule/patches.py`, `scripts/run_batch_preprocess.py`, `tests/test_metrics.py`, `tests/test_patches.py`):**
+  - Implementadas métricas 3D (`dice_3d`, `iou_3d`, `physical_volume_mm3`, `equivalent_spherical_diameter_mm`), extracción de parches isotrópicos `64 × 64 × 64` con padding seguro (`-1000.0 HU` / `0`), normalización lineal desde `configs/preprocess.yaml`, verificación no bloqueante de integridad (`retained_fraction`, `mask_complete`), generación headless de `preview.png` y orquestador CLI en lote con actualización de `data/processed/manifest.csv`.
+  - Verificadas **8 pruebas unitarias adicionales** (`test_metrics.py`: 3, `test_patches.py`: 5).
+  - **Regresión real en `LIDC-IDRI-0001`** (`python scripts/run_batch_preprocess.py --patients LIDC-IDRI-0001`):
+    - Lesión `nodule_01` (`4` lectores, shape remuestreado `332 × 360 × 360`, parche `64 × 64 × 64`).
+    - Volumen consenso `≥ 2/4` pre-resampling: **`7,764.3127 mm³`** (coincidente con `7,764.31 mm³` del Hito 3).
+    - Volumen consenso `≥ 2/4` post-resampling (`1.0 × 1.0 × 1.0 mm`): **`7,707.0000 mm³`** (diámetro esférico equivalente: `24.5679 mm → 24.5073 mm`).
+    - Error volumétrico: **`57.3127 mm³` (`0.7382 %` < `3.0 %`, `passed=True`)**.
+    - Integridad de máscara en parche: `union_gt0 = 9,315/9,315 (1.0)`, `consensus_2de4 = 7,707/7,707 (1.0)`, **`mask_complete=True`**.
 - **Verificación de calidad ejecutada en `lung-venv`** *(se utiliza `mypy` en reemplazo de `pyrefly` por bloqueo de Windows Application Control)*:
-  - `python -m mypy src tests`: `Success: no issues found in 8 source files` (exit `0`).
+  - `python -m mypy src tests`: `Success: no issues found in 10 source files` (exit `0`).
   - `ruff check src scripts tests`: `All checks passed!` (exit `0`).
-  - `pytest -q`: `10 passed in 0.28s` (exit `0`).
+  - `python -m pytest -q`: `18 passed in 0.94s` (exit `0`).
 
 ### Pendiente para el cierre del Hito 4
 
-- Implementar `src/lung_nodule/patches.py` (extracción de parches `64 × 64 × 64`, normalización HU y verificación de integridad de máscara).
-- Implementar `src/lung_nodule/metrics.py` (métricas volumétricas y geométricas reutilizables).
-- Implementar `scripts/run_batch_preprocess.py` (procesamiento automático en lote y generación de `data/processed/manifest.csv`).
-- Ejecutar validación de regresión con `LIDC-IDRI-0001` (error volumétrico `< 3 %` frente a `7,764.31 mm³` del Hito 3 y 100 % de vóxeles retenidos).
-- Ejecutar y registrar resultados del lote piloto de 30 pacientes de LIDC-IDRI.
+- **Sub-hito 4.4 — Lote piloto (30 pacientes):** Descargar y procesar 30 pacientes de LIDC-IDRI mediante `scripts/run_batch_preprocess.py` sin intervención manual y registrar estadísticas agregadas en esta sección.

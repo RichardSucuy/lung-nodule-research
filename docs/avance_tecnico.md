@@ -54,15 +54,18 @@ Adicionalmente, en el script exploratorio `08_preparar_parche_3d.py` (archivado 
 
 ## 5. Estado actual verificado
 
-- **Completado:** Hitos 1–3 (`LIDC-IDRI-0001`) y **Sub-hitos 4.1 y 4.2** del Hito 4.
-- **Módulos implementados y probados en `src/lung_nodule/`:**
+- **Completado:** Hitos 1–3 (`LIDC-IDRI-0001`) y **Sub-hitos 4.1, 4.2 y 4.3** del Hito 4.
+- **Módulos implementados y probados en `src/lung_nodule/` y `scripts/`:**
   - `resampling.py` (Sub-hito 4.1): remuestreo isotrópico CT (`float32`, `sitkLinear`), máscaras binarias y multiclase (`uint8`, `sitkNearestNeighbor`) y verificación de conservación de volumen físico en mm³.
   - `io_dicom.py` (Sub-hito 4.2): carga parametrizable de series CT DICOM en HU (`float32`), localización automática de XML LIDC-IDRI por `StudyInstanceUID`/`SeriesInstanceUID` y parseo de contornos por `SOPInstanceUID`.
   - `consensus.py` (Sub-hito 4.2): carga de `configs/preprocess.yaml`, agrupación espacial inter-lector (Dice 3D disperso + distancia de centroides), rasterización respetando `inclusion == "TRUE"/"FALSE"`, y generación de `mask_votes`, `mask_soft` y consensos binarios (`≥ 2/4`, `3/4`, `4/4`).
+  - `metrics.py`, `patches.py` y `scripts/run_batch_preprocess.py` (Sub-hito 4.3): métricas 3D (`dice_3d`, `iou_3d`, volumen físico, diámetro esférico equivalente), extracción de parches `64 × 64 × 64` con padding seguro, normalización HU, verificación no bloqueante de integridad (`mask_complete`), generación de `preview.png` y orquestador CLI en lote con `data/processed/manifest.csv`.
+- **Regresión real verificada en `LIDC-IDRI-0001` (`nodule_01`, 4 lectores):**
+  - Volumen consenso `≥ 2/4`: `7,764.3127 mm³` (pre) → `7,707.0000 mm³` (post `1×1×1 mm`), error relativo **`0.7382 %`** (`< 3.0 %`), diámetro equivalente `24.5679 → 24.5073 mm`, `mask_complete=True` (`100 %` de vóxeles retenidos).
 - **Suite de verificación (`lung-venv`):**
-  - `python -m mypy src tests`: `Success: no issues found in 8 source files`.
+  - `python -m mypy src tests`: `Success: no issues found in 10 source files`.
   - `ruff check src scripts tests`: `All checks passed!`.
-  - `pytest -q`: **10 passed** (`tests/test_resampling.py`: 5, `tests/test_consensus.py`: 5).
+  - `python -m pytest -q`: **18 passed** (`test_resampling.py`: 5, `test_consensus.py`: 5, `test_metrics.py`: 3, `test_patches.py`: 5).
 - **Estado de Deep Learning:** Todavía **no** se ha implementado, entrenado ni evaluado ningún modelo de Deep Learning.
 
 ---
@@ -71,7 +74,7 @@ Adicionalmente, en el script exploratorio `08_preparar_parche_3d.py` (archivado 
 
 | Hito | Objetivo principal | Estado |
 | :--- | :--- | :--- |
-| **Hito 4** | Pipeline modular, remuestreo isotrópico y procesamiento en lote (`patches.py`, `metrics.py`, `run_batch_preprocess.py`, regresión `LIDC-IDRI-0001` < 3 % y lote piloto de 30 pacientes). | **En progreso** (Sub-hitos 4.1 y 4.2 cerrados) |
+| **Hito 4** | Pipeline modular, remuestreo isotrópico y procesamiento en lote (Sub-hitos 4.1–4.3 y regresión `LIDC-IDRI-0001` cerrados; pendiente Sub-hito 4.4: lote piloto de 30 pacientes). | **En progreso** (Sub-hitos 4.1–4.3 cerrados) |
 | **Hito 5** | Línea base automática de segmentación y detección 3D (Deep Learning) con partición estricta por paciente y evaluación frente a consensos `2/4`, `3/4`, `4/4`. | Propuesto |
 | **Hito 6** | Extracción de contexto anatómico vascular 3D y reducción de falsos positivos frente a la línea base local. | Propuesto |
 | **Hito 7** | Estimación de incertidumbre, calibración contra variabilidad inter-lector (`mask_soft`) y comparativa reproducible. | Propuesto |

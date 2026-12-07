@@ -17,8 +17,8 @@
 2. Implementa cambios acotados y modulares dentro de `src/lung_nodule/` y `scripts/`.
 3. Incluye o actualiza pruebas en `tests/` verificando shapes, rangos HU, conservación de volumen y ausencia de NaNs.
 4. Antes de dar por terminada cualquier tarea, ejecuta obligatoriamente:
-   - `python -m mypy src tests`
-   - `ruff check src scripts tests`
-   - `pytest -q`
+   - `.\lung-venv\Scripts\python.exe -m mypy src tests`
+   - `.\lung-venv\Scripts\python.exe -m ruff check src scripts tests`
+   - `.\lung-venv\Scripts\python.exe -m pytest -q`
 5. Actualiza los resultados verificados en `docs/hitos/hito-X.md`, resume el hito en `docs/avance_tecnico.md` y actualiza `README.md` si aplica. *Nota: incluso en prompts acotados a módulos específicos, al pasar las pruebas siempre se debe actualizar la sección de Resultados en `docs/hitos/hito-X.md` y el estado en `docs/avance_tecnico.md`.*
 6. Propón un commit semántico (`feat:`, `fix:`, `docs:`, `exp:`) describiendo el cambio y las métricas verificadas.
