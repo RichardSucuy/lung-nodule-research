@@ -66,12 +66,12 @@ Adicionalmente, en el script exploratorio `08_preparar_parche_3d.py` (archivado 
   - **QA estratificado:** `168/168 (100.00 %)` aprobados; **`mask_complete = True` en `168/168 (100.00 %)`**.
   - Sobre consenso `≥ 2/4` (`n = 125`): error volumétrico mediano `3.0413 %` (pequeños `< 1000 mm³`: `4.2111 %`; grandes `≥ 1000 mm³`: `0.7420 %`, máx. `3.6440 %`) y diferencia en diámetro equivalente mediana **`0.0846 mm`** (máx. **`0.3891 mm`** ≤ `0.5 mm`).
 - **Suite de verificación (`lung-venv`):**
-  - `python -m mypy src tests`: `Success: no issues found in 10 source files`.
+  - `python -m mypy src tests`: `Success: no issues found in 12 source files`.
   - `python -m ruff check src scripts tests`: `All checks passed!`.
-  - `python -m pytest -q`: **20 passed** (`test_resampling.py`: 7, `test_consensus.py`: 5, `test_metrics.py`: 3, `test_patches.py`: 5).
-- **Benchmark GPU pre-Hito 5 (`TotalSegmentator 2.18.0`, `task="lung_vessels"`, RTX 4060 Laptop):**
-  - Verificado en `LIDC-IDRI-0001` mediante `scripts/benchmark_vessels_single.py`: **`56.94 s/paciente`** y pico de VRAM **`1.957 GB`** en ejecución limpia, alineación exacta `(332, 360, 360)` a `1.0 mm` y confirmación visual en `docs/assets/lidc0001_vessels_check.png`.
-  - Hallazgo clave: `class_map["lung_vessels"]` expone 4 estructuras (`1: lung_airways`, `2: lung_airways_wall`, `3: lung_arteries`, `4: lung_veins`), que se remapearán al esquema canónico `uint8` (`0=background, 1=arteries, 2=veins, 3=airways, 4=airways_wall`).
+  - `python -m pytest -q`: **25 passed** (`test_resampling.py`: 7, `test_consensus.py`: 5, `test_metrics.py`: 3, `test_patches.py`: 5, `test_anatomy.py`: 5).
+- **Sub-hito 5.1 completado (`src/lung_nodule/anatomy.py`, `tests/test_anatomy.py`, `configs/preprocess.yaml`):**
+  - Implementado el remapeo dinámico y validado de `TotalSegmentator 2.18.0` (`task="lung_vessels"`, `ml=True`) hacia el esquema canónico `uint8` (`0=background, 1=arteries, 2=veins, 3=airways, 4=airways_wall`), caché comprimida por paciente en `data/interim/anatomy/` y métricas de contacto perinodular (`shell_dilation_mm=2`, `juxtavascular_contact_threshold=0.05`).
+  - Smoke test real en `LIDC-IDRI-0001` (RTX 4060 Laptop): inferencia + caché en **`68.05 s`** (pico VRAM `3.728 GB`), recarga desde caché en **`0.153 s`**, archivo comprimido de **`197.70 KB`**, alineación exacta `(332, 360, 360)` a `1.0 mm`, y métricas en `nodule_01`: `vessel_shell_contact_frac=0.0263`, `airway_shell_contact_frac=0.0`, `vessel_nodule_overlap_frac=0.0121`, `is_juxtavascular=False`.
 - **Decisión arquitectónica (evolución del Hito 5):** Antes de entrenar modelos de Deep Learning, el **Hito 5** evoluciona hacia la construcción del **dataset enriquecido multi-canal y libre de fuga**: contexto anatómico de 4 clases en caché intermedia (`data/interim/anatomy/`), extracción de negativos difíciles reales (`nonNodule` de los XML con 0 contaminación positiva), agregación de atributos radiológicos XML (para análisis estratificado sólidos vs. subsólidos y aislados vs. yuxtavasculares), splits estrictos por paciente (`70/15/15`, `seed: 42`) y diseño preparado para robustez ante dominio y cortes gruesos.
 - **Estado de Deep Learning:** Todavía **no** se ha implementado, entrenado ni evaluado ningún modelo de Deep Learning propio (pasa al Hito 6 tras cerrar el dataset enriquecido del Hito 5).
 

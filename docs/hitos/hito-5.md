@@ -113,11 +113,26 @@ Partición estrictamente a nivel de `patient_id` (`70 %` train / `15 %` val / `1
 
 ## 6. Resultados Verificados
 
-### Pre-requisitos verificados (antes de implementar Sub-hito 5.1)
-- **`TotalSegmentator 2.18.0`** verificado en `lung-venv`: `class_map["lung_vessels"] = {1: 'lung_airways', 2: 'lung_airways_wall', 3: 'lung_arteries', 4: 'lung_veins'}` (requiere remapeo explícito al esquema canónico `{0..4}`).
-- **Benchmark GPU controlado (`scripts/benchmark_vessels_single.py` en `LIDC-IDRI-0001`, RTX 4060 Laptop):**
-  - Ejecución limpia (Run 2): **`56.94 s`**, pico VRAM `1.957 GB` (`reserved: 2.717 GB`), alineación exacta `(332, 360, 360)` a `(1.0, 1.0, 1.0) mm`.
-  - Alineación visual confirmada en `docs/assets/lidc0001_vessels_check.png`: `6,140` vóxeles vasculares (`2.34 %` del parche `64³`), `93` vóxeles de contacto/solapamiento (`1.21 %` del nódulo `2/4`).
+### Completado y verificado (Sub-hito 5.1)
+- **Configuración y dependencias (`configs/preprocess.yaml`, `pyproject.toml`, `requirements.txt`):**
+  - Agregada sección `anatomy` (`task: "lung_vessels"`, `multilabel: true`, `device: "gpu"`, `cache_dir: "data/interim/anatomy"`, `canonical_class_map` `0..4`, `shell_dilation_mm: 2`, `juxtavascular_contact_threshold: 0.05`).
+  - Registradas `TotalSegmentator==2.18.0`, `nibabel==5.5.0` e `idc-index==0.13.5` (grupo opcional `[project.optional-dependencies].anatomy` en `pyproject.toml` y versiones exactas en `requirements.txt` sin alterar `torch+cu124`).
+- **Módulo anatómico y pruebas CPU (`src/lung_nodule/anatomy.py`, `tests/test_anatomy.py`):**
+  - Implementadas `load_anatomy_config`, `build_canonical_remap`, `remap_anatomy_array`, `segment_lung_anatomy` (con caché comprimida `.nii.gz` y validación estricta de `size`, `spacing`, etiquetas `{0..4}` y volumen vascular `> 0`) y `compute_anatomical_contact` (cáscara euclidiana 3D de 2 mm y manejo seguro de máscaras vacías).
+  - Verificadas **5 pruebas unitarias en CPU** (sin GPU ni invocación a TotalSegmentator): carga YAML, remapeo exacto `{1: airways, 2: wall, 3: arteries, 4: veins} → {1: arteries, 2: veins, 3: airways, 4: wall}`, rechazo ante `class_map` incompleto, geometría de contacto en cubos `64³` (aislado, yuxtavascular, solapamiento interno y máscara vacía) y rechazo (`ValueError`) de cachés con shape o spacing incompatible.
+- **Smoke test real en `LIDC-IDRI-0001` (`segment_lung_anatomy` con `ml=True` + `compute_anatomical_contact` sobre `nodule_01`, RTX 4060 Laptop):**
+  - Tiempo inferencia + remapeo + guardado de caché (`ml=True`): **`68.05 s`** | pico VRAM: **`3.728 GB`** | carga posterior desde caché: **`0.153 s`**.
+  - Archivo de caché: `data/interim/anatomy/LIDC-IDRI-0001_anatomy_1mm.nii.gz` (**`197.70 KB` / `0.193 MB`**), `shape=(332, 360, 360)`, `spacing=(1.0, 1.0, 1.0) mm`, `dtype=uint8`.
+  - Conteo canónico en volumen: `1 (lung_arteries) = 146,741`, `2 (lung_veins) = 159,984`, `3 (lung_airways) = 45,495`, `4 (lung_airways_wall) = 74,777`.
+  - Contacto en `nodule_01` (`nodule_voxels=7,707`, `shell_voxels=5,104`, `vessel_patch_voxels=6,139`, `airway_patch_voxels=1,828`):
+    - `vessel_shell_contact_frac = 0.026254` (`2.63 %`)
+    - `airway_shell_contact_frac = 0.000000` (`0.00 %`)
+    - `vessel_nodule_overlap_frac = 0.012067` (`1.21 %`)
+    - `is_juxtavascular = False` (con umbral `0.05`).
+- **Suite de verificación ejecutada en `lung-venv`:**
+  - `python -m mypy src tests`: `Success: no issues found in 12 source files` (exit `0`).
+  - `python -m ruff check src scripts tests`: `All checks passed!` (exit `0`).
+  - `python -m pytest -q`: **`25 passed`** (exit `0`).
 
 ### Pendiente de ejecución
-- Sub-hitos **5.1**, **5.2**, **5.3** y **5.4**.
+- Sub-hitos **5.2**, **5.3** y **5.4**.

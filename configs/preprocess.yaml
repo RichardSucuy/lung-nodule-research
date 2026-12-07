@@ -24,3 +24,17 @@ grouping:
 consensus:
   min_readers_for_nodule: 1            # Guardar todos los grupos; filtrar en entrenamiento
   save_soft_probability: true          # Mapa continuo {0.0, 0.25, 0.50, 0.75, 1.0}
+
+anatomy:
+  task: "lung_vessels"                 # TotalSegmentator 2.18.0 (arterias, venas, vías aéreas)
+  multilabel: true                     # Un solo NIfTI multiclase para acelerar I/O en lote
+  device: "gpu"
+  cache_dir: "data/interim/anatomy"
+  canonical_class_map:
+    0: "background"
+    1: "lung_arteries"
+    2: "lung_veins"
+    3: "lung_airways"
+    4: "lung_airways_wall"
+  shell_dilation_mm: 2                 # Cáscara perinodular euclidiana a 1.0 mm isotrópico
+  juxtavascular_contact_threshold: 0.05

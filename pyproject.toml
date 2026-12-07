@@ -8,6 +8,14 @@ version = "0.1.0"
 description = "3D pulmonary nodule segmentation with vascular context and uncertainty estimation"
 requires-python = ">=3.10"
 
+[project.optional-dependencies]
+# Nota: en Windows instalar torch CUDA por separado antes de instalar este grupo.
+anatomy = [
+  "TotalSegmentator>=2.18.0",
+  "nibabel>=5.5.0",
+  "idc-index>=0.13.5",
+]
+
 [tool.setuptools.packages.find]
 where = ["src"]
 
