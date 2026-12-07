@@ -69,7 +69,11 @@ Adicionalmente, en el script exploratorio `08_preparar_parche_3d.py` (archivado 
   - `python -m mypy src tests`: `Success: no issues found in 10 source files`.
   - `python -m ruff check src scripts tests`: `All checks passed!`.
   - `python -m pytest -q`: **20 passed** (`test_resampling.py`: 7, `test_consensus.py`: 5, `test_metrics.py`: 3, `test_patches.py`: 5).
-- **Estado de Deep Learning:** Todavía **no** se ha implementado, entrenado ni evaluado ningún modelo de Deep Learning (corresponde al Hito 5).
+- **Benchmark GPU pre-Hito 5 (`TotalSegmentator 2.18.0`, `task="lung_vessels"`, RTX 4060 Laptop):**
+  - Verificado en `LIDC-IDRI-0001` mediante `scripts/benchmark_vessels_single.py`: **`56.94 s/paciente`** y pico de VRAM **`1.957 GB`** en ejecución limpia, alineación exacta `(332, 360, 360)` a `1.0 mm` y confirmación visual en `docs/assets/lidc0001_vessels_check.png`.
+  - Hallazgo clave: `class_map["lung_vessels"]` expone 4 estructuras (`1: lung_airways`, `2: lung_airways_wall`, `3: lung_arteries`, `4: lung_veins`), que se remapearán al esquema canónico `uint8` (`0=background, 1=arteries, 2=veins, 3=airways, 4=airways_wall`).
+- **Decisión arquitectónica (evolución del Hito 5):** Antes de entrenar modelos de Deep Learning, el **Hito 5** evoluciona hacia la construcción del **dataset enriquecido multi-canal y libre de fuga**: contexto anatómico de 4 clases en caché intermedia (`data/interim/anatomy/`), extracción de negativos difíciles reales (`nonNodule` de los XML con 0 contaminación positiva), agregación de atributos radiológicos XML (para análisis estratificado sólidos vs. subsólidos y aislados vs. yuxtavasculares), splits estrictos por paciente (`70/15/15`, `seed: 42`) y diseño preparado para robustez ante dominio y cortes gruesos.
+- **Estado de Deep Learning:** Todavía **no** se ha implementado, entrenado ni evaluado ningún modelo de Deep Learning propio (pasa al Hito 6 tras cerrar el dataset enriquecido del Hito 5).
 
 ---
 
@@ -78,6 +82,6 @@ Adicionalmente, en el script exploratorio `08_preparar_parche_3d.py` (archivado 
 | Hito | Objetivo principal | Estado |
 | :--- | :--- | :--- |
 | **Hito 4** | Pipeline modular, remuestreo isotrópico `1×1×1 mm` y lote piloto de 50 pacientes (`168` nódulos, `100 %` QA y `mask_complete`). | **Completado** |
-| **Hito 5** | Línea base automática de segmentación y detección 3D (Deep Learning) con partición estricta por paciente y evaluación frente a consensos `2/4`, `3/4`, `4/4`. | Propuesto |
-| **Hito 6** | Extracción de contexto anatómico vascular 3D y reducción de falsos positivos frente a la línea base local. | Propuesto |
+| **Hito 5** | Contexto anatómico de 4 clases (`TotalSegmentator`), negativos difíciles `nonNodule`, atributos radiológicos XML y splits anti-fuga `70/15/15` (`docs/hitos/hito-5.md`). | **En curso** (contrato y benchmark RTX 4060 listos) |
+| **Hito 6** | Línea base 3D U-Net y modelos con contexto anatómico vascular/vías aéreas (evaluación estratificada aislados vs. yuxtavasculares, sólidos vs. subsólidos y robustez ante cortes gruesos). | Propuesto |
 | **Hito 7** | Estimación de incertidumbre, calibración contra variabilidad inter-lector (`mask_soft`) y comparativa reproducible. | Propuesto |
