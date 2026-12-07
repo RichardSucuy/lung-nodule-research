@@ -15,6 +15,13 @@ Migrar la lógica validada de los scripts `01..08` (ahora en `scripts/legacy_sin
 - **Salida por nódulo:** `data/processed/<PATIENT_ID>/nodule_<ID>/` con los `.npy`, `preview.png` (3 planos ortogonales) y `metadata.json`.
 - **Manifiesto global:** `data/processed/manifest.csv` resumiendo cada nódulo procesado (paciente, UID de serie, número de lectores, volumen pre/post resampling, error %, bandera `mask_complete`).
 
+- **Orden de procesamiento (obligatorio):**
+  1. Remuestrear el volumen CT **una sola vez** por paciente a `(1.0, 1.0, 1.0) mm`.
+  2. Remuestrear `mask_votes` (`uint8`, `0..4`) con `sitkNearestNeighbor` sobre esa misma grilla física.
+  3. Derivar **después** del resampling `mask_soft = mask_votes / 4.0` y `mask_consensus_2de4 = (mask_votes >= 2).astype(np.uint8)`.
+  4. Recortar el parche `(64, 64, 64)` centrado en el centroide físico ya remuestreado (padding: `-1000.0 HU` en CT, `0` en máscaras).
+- **Política ante nódulos > 64 mm:** No abortar el batch; registrar `retained_fraction < 1.0`, `mask_complete = False` y una advertencia en `metadata.json` y `manifest.csv`.
+
 ## 3. Fases de Implementación
 1. **4.1 Módulos base:** `io_dicom.py`, `resampling.py`, `consensus.py`, `patches.py`, `metrics.py`.
 2. **4.2 Pruebas unitarias (`tests/test_resampling.py`):**
