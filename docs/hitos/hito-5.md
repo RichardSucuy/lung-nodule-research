@@ -113,7 +113,7 @@ Partición estrictamente a nivel de `patient_id` (`70 %` train / `15 %` val / `1
 
 ## 6. Resultados Verificados
 
-### Completado y verificado (Sub-hitos 5.1 y 5.2)
+### Completado y verificado (Sub-hitos 5.1, 5.2 y 5.3)
 - **Sub-hito 5.1 — Configuración, dependencias, módulo anatómico y smoke test (`configs/preprocess.yaml`, `pyproject.toml`, `requirements.txt`, `src/lung_nodule/anatomy.py`, `tests/test_anatomy.py`):**
   - Agregada sección `anatomy` (`task: "lung_vessels"`, `multilabel: true`, `device: "gpu"`, `cache_dir: "data/interim/anatomy"`, `canonical_class_map` `0..4`, `shell_dilation_mm: 2`, `juxtavascular_contact_threshold: 0.05`).
   - Registradas `TotalSegmentator==2.18.0`, `nibabel==5.5.0` e `idc-index==0.13.5` (grupo opcional `[project.optional-dependencies].anatomy` en `pyproject.toml` y versiones exactas en `requirements.txt` sin alterar `torch+cu124`).
@@ -131,10 +131,14 @@ Partición estrictamente a nivel de `patient_id` (`70 %` train / `15 %` val / `1
   - **Chequeo real en `LIDC-IDRI-0001` (`069.xml`):**
     - Atributos `nodule_01` (4/4 lectores): `subtlety=5.0`, `calcification=6.0`, `sphericity=3.5`, `margin=3.5`, `lobulation=3.0`, `spiculation=4.5`, `texture=5.0`, `malignancy=5.0`.
     - Negativos `nonNodule`: **`13`** brutos → **`7`** deduplicados (`<= 5 mm`, `6` duplicados fusionados) → **`0`** descartados por contaminación → **`7`** limpios → **`4`** seleccionados finales (`max_negatives_per_patient=4`, `seed=42`, todos `(64, 64, 64)` con `0` vóxeles positivos).
+- **Sub-hito 5.3 — Splits estratificados por paciente y validación anti-fuga (`configs/preprocess.yaml`, `src/lung_nodule/splits.py`, `tests/test_splits.py`):**
+  - Agregada sección `splits` (`seed: 42`, `ratios: {train: 0.70, val: 0.15, test: 0.15}`, `output_path: "data/processed/splits.json"`).
+  - Implementadas `load_splits_config` (validando suma `1.0 ± 1e-6` y ratios `> 0`), `generate_patient_splits` (estratos de baja cardinalidad yuxtavascular × carga de nódulos con fallback determinista ante estratos `< 3` pacientes y resumen cuantitativo completo por split), `validate_splits` (cero fuga entre splits, cobertura exacta del 100 % de `patient_id` y splits no vacíos) y `save_splits_json`.
+  - Verificadas **4 pruebas unitarias en CPU** (`test_splits.py`): determinismo `seed=42`, cobertura y proporciones `70/15/15` en 50 pacientes sintéticos, pruebas negativas anti-fuga y de omisión de paciente, y resiliencia ante estrato raro de 1 paciente.
 - **Suite de verificación ejecutada en `lung-venv`:**
-  - `python -m mypy src tests`: `Success: no issues found in 13 source files` (exit `0`).
+  - `python -m mypy src tests`: `Success: no issues found in 15 source files` (exit `0`).
   - `python -m ruff check src scripts tests`: `All checks passed!` (exit `0`).
-  - `python -m pytest -q`: **`28 passed`** (exit `0`).
+  - `python -m pytest -q`: **`32 passed in 1.51s`** (exit `0`).
 
 ### Pendiente de ejecución
-- Sub-hitos **5.3** y **5.4**.
+- Sub-hito **5.4** (integración en lote, corrida sobre los 50 pacientes piloto y auditoría visual de 10 parches).

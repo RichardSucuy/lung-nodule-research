@@ -55,3 +55,11 @@ xml_attributes:
     - "spiculation"
     - "texture"
     - "malignancy"
+
+splits:
+  seed: 42
+  ratios:
+    train: 0.70
+    val: 0.15
+    test: 0.15
+  output_path: "data/processed/splits.json"
