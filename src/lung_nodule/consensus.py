@@ -13,7 +13,22 @@ import numpy as np
 from numpy.typing import NDArray
 from skimage.draw import polygon
 
-from lung_nodule.io_dicom import ReaderNoduleAnnotation
+from lung_nodule.io_dicom import DEFAULT_XML_ATTRIBUTES, ReaderNoduleAnnotation
+
+
+@dataclass(frozen=True)
+class XMLAttributesConfig:
+    """Lista declarativa de atributos radiológicos XML a extraer (sección `xml_attributes`)."""
+
+    fields: tuple[str, ...] = DEFAULT_XML_ATTRIBUTES
+
+
+@dataclass(frozen=True)
+class AggregatedXMLAttributes:
+    """Atributos radiológicos agregados por mediana entre lectores y conteo de reportes."""
+
+    medians: dict[str, float | None]
+    counts: dict[str, int]
 
 
 @dataclass(frozen=True)
@@ -394,3 +409,45 @@ def build_consensus_masks(
         binary_masks=binary_masks,
         reader_count=len(per_session_masks),
     )
+
+
+def load_xml_attributes_config(config_path: Path) -> XMLAttributesConfig:
+    """Carga la lista de atributos XML desde `configs/preprocess.yaml`."""
+    import yaml
+
+    if not config_path.exists():
+        raise FileNotFoundError(f"No existe el archivo de configuración: {config_path}")
+    with config_path.open("r", encoding="utf-8") as f:
+        data = yaml.safe_load(f)
+    raw = data.get("xml_attributes", {}) if isinstance(data, dict) else {}
+    fields_raw = raw.get("fields", list(DEFAULT_XML_ATTRIBUTES)) if isinstance(raw, dict) else []
+    if not isinstance(fields_raw, list) or not fields_raw:
+        raise ValueError(f"xml_attributes.fields inválido en {config_path}: {fields_raw}")
+    return XMLAttributesConfig(fields=tuple(str(item) for item in fields_raw))
+
+
+def aggregate_group_xml_attributes(
+    group: NoduleGroup,
+    attribute_names: Sequence[str] = DEFAULT_XML_ATTRIBUTES,
+) -> AggregatedXMLAttributes:
+    """Agrega determinísticamente los atributos radiológicos XML mediante la mediana.
+
+    Si ningún lector reportó un atributo, su mediana es ``None`` y su conteo es ``0``.
+    """
+    ordered_annotations = sorted(
+        group.annotations, key=lambda ann: (ann.session_index, ann.global_index)
+    )
+    medians: dict[str, float | None] = {}
+    counts: dict[str, int] = {}
+
+    for attr in attribute_names:
+        values: list[float] = []
+        for ann in ordered_annotations:
+            if attr in ann.characteristics:
+                val = float(ann.characteristics[attr])
+                if np.isfinite(val):
+                    values.append(val)
+        counts[attr] = len(values)
+        medians[attr] = float(np.median(values)) if values else None
+
+    return AggregatedXMLAttributes(medians=medians, counts=counts)

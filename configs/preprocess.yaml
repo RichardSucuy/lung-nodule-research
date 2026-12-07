@@ -38,3 +38,20 @@ anatomy:
     4: "lung_airways_wall"
   shell_dilation_mm: 2                 # Cáscara perinodular euclidiana a 1.0 mm isotrópico
   juxtavascular_contact_threshold: 0.05
+
+negatives:
+  max_negatives_per_patient: 4         # Tope determinista de negativos nonNodule por paciente
+  negative_selection_seed: 42          # Semilla fija para muestreo determinista
+  dedup_distance_mm: 5.0               # Deduplicación euclidiana (mm) entre lectores
+  pad_value_hu: -1024.0                # Padding constante en bordes para parches negativos
+
+xml_attributes:
+  fields:
+    - "subtlety"
+    - "calcification"
+    - "sphericity"
+    - "margin"
+    - "lobulation"
+    - "spiculation"
+    - "texture"
+    - "malignancy"

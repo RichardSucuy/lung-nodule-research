@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import xml.etree.ElementTree as ET
 from collections import defaultdict
-from collections.abc import Mapping
-from dataclasses import dataclass
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
@@ -19,6 +19,16 @@ Origin3D = tuple[float, float, float]
 Direction3D = tuple[float, float, float, float, float, float, float, float, float]
 
 DEFAULT_DIRECTION: Direction3D = (1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0)
+DEFAULT_XML_ATTRIBUTES: tuple[str, ...] = (
+    "subtlety",
+    "calcification",
+    "sphericity",
+    "margin",
+    "lobulation",
+    "spiculation",
+    "texture",
+    "malignancy",
+)
 
 
 @dataclass(frozen=True)
@@ -56,6 +66,21 @@ class ReaderNoduleAnnotation:
     session_index: int
     nodule_id: str
     rois: tuple[ROIContour, ...]
+    characteristics: dict[str, float] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class NonNoduleMark:
+    """Marca puntual `<nonNodule>` anotada por un radiólogo y vinculada por SOPInstanceUID."""
+
+    global_index: int
+    session_index: int
+    non_nodule_id: str
+    sop_instance_uid: str
+    z_index: int
+    z_mm: float
+    x_px: int
+    y_px: int
 
 
 def _local_name(tag: str) -> str:
@@ -327,17 +352,48 @@ def _extract_roi_points(roi_elem: ET.Element) -> list[tuple[int, int]]:
     return points
 
 
+def _extract_characteristics(
+    nodule_elem: ET.Element,
+    attribute_names: Sequence[str],
+) -> dict[str, float]:
+    """Extrae calificaciones numéricas de `<characteristics>` dentro de un nódulo XML."""
+    target_names = {name.lower(): name for name in attribute_names}
+    extracted: dict[str, float] = {}
+
+    for child in nodule_elem:
+        if _local_name(child.tag) != "characteristics":
+            continue
+        for attr_elem in child:
+            local = _local_name(attr_elem.tag).lower()
+            if local not in target_names:
+                continue
+            raw_text = _normalize_text(attr_elem.text)
+            if not raw_text:
+                continue
+            try:
+                val = float(raw_text)
+            except ValueError:
+                continue
+            if np.isfinite(val):
+                extracted[target_names[local]] = val
+        break
+
+    return extracted
+
+
 def parse_lidc_xml_contours(
     xml_path: Path,
     sop_to_z_index: Mapping[str, int],
     min_points: int = 3,
+    attribute_names: Sequence[str] = DEFAULT_XML_ATTRIBUTES,
 ) -> list[ReaderNoduleAnnotation]:
-    """Parsea los contornos de nódulos (>= 3 mm) en un XML LIDC-IDRI enlazándolos por SOP UID.
+    """Parsea los contornos de nódulos (>= 3 mm) y atributos XML enlazándolos por SOP UID.
 
     Args:
         xml_path: Ruta al archivo XML de anotaciones.
         sop_to_z_index: Mapa ``SOPInstanceUID -> índice Z`` obtenido de la serie CT.
         min_points: Mínimo de puntos requeridos para considerar un contorno poligonal válido.
+        attribute_names: Lista de atributos radiológicos a extraer desde `<characteristics>`.
 
     Returns:
         Lista de ``ReaderNoduleAnnotation`` con al menos un ROI válido vinculado a un corte DICOM.
@@ -360,6 +416,7 @@ def parse_lidc_xml_contours(
                 continue
             global_index += 1
             nodule_id = _find_first_text(nodule, "noduleID") or f"nodule_{global_index}"
+            characteristics = _extract_characteristics(nodule, attribute_names)
             rois: list[ROIContour] = []
 
             for roi in nodule:
@@ -393,7 +450,63 @@ def parse_lidc_xml_contours(
                         session_index=session_index,
                         nodule_id=nodule_id,
                         rois=tuple(rois),
+                        characteristics=characteristics,
                     )
                 )
 
     return annotations
+
+
+def parse_lidc_xml_non_nodules(
+    xml_path: Path,
+    sop_to_z_index: Mapping[str, int],
+) -> list[NonNoduleMark]:
+    """Parsea todas las marcas `<nonNodule>` de un XML LIDC-IDRI enlazándolas por SOP UID."""
+    if not xml_path.exists():
+        raise FileNotFoundError(f"No existe el archivo XML: {xml_path}")
+
+    root = ET.parse(xml_path).getroot()
+    marks: list[NonNoduleMark] = []
+    global_index = 0
+    session_index = 0
+
+    for session in root.iter():
+        if _local_name(session.tag) != "readingSession":
+            continue
+        session_index += 1
+
+        for elem in session:
+            if _local_name(elem.tag) != "nonNodule":
+                continue
+            global_index += 1
+
+            sop_uid = _find_first_text(elem, "imageSOP_UID")
+            z_text = _find_first_text(elem, "imageZposition")
+            x_text = _find_first_text(elem, "xCoord")
+            y_text = _find_first_text(elem, "yCoord")
+            if (
+                sop_uid is None
+                or z_text is None
+                or x_text is None
+                or y_text is None
+                or sop_uid not in sop_to_z_index
+            ):
+                continue
+
+            non_nodule_id = (
+                _find_first_text(elem, "nonNoduleID") or f"non_nodule_{global_index}"
+            )
+            marks.append(
+                NonNoduleMark(
+                    global_index=global_index,
+                    session_index=session_index,
+                    non_nodule_id=non_nodule_id,
+                    sop_instance_uid=sop_uid,
+                    z_index=int(sop_to_z_index[sop_uid]),
+                    z_mm=float(z_text),
+                    x_px=int(x_text),
+                    y_px=int(y_text),
+                )
+            )
+
+    return marks

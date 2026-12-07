@@ -2,16 +2,20 @@
 
 from __future__ import annotations
 
+from collections import deque
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import numpy as np
+import yaml
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
 from numpy.typing import NDArray
 
 from lung_nodule.consensus import _load_simple_yaml
+from lung_nodule.io_dicom import NonNoduleMark
 
 Spacing3D = tuple[float, float, float]
 Shape3D = tuple[int, int, int]
@@ -43,6 +47,64 @@ class PatchConfig:
     size_zyx: Shape3D = (64, 64, 64)
     pad_value_hu: float = -1000.0
     require_complete_mask: bool = True
+
+
+@dataclass(frozen=True)
+class NegativesConfig:
+    """Parámetros de extracción y deduplicación de negativos `nonNodule`."""
+
+    max_negatives_per_patient: int = 4
+    negative_selection_seed: int = 42
+    dedup_distance_mm: float = 5.0
+    pad_value_hu: float = -1024.0
+
+
+@dataclass(frozen=True)
+class DeduplicatedNegative:
+    """Candidato negativo deduplicado entre sesiones de lectura en espacio remuestreado."""
+
+    center_zyx: tuple[float, float, float]
+    source_marks: tuple[NonNoduleMark, ...]
+    reader_sessions: tuple[int, ...]
+
+
+@dataclass(frozen=True)
+class ExtractedNegativePatch:
+    """Parche negativo `64³` limpio (0 vóxeles positivos garantizados)."""
+
+    candidate_id: str
+    ct_patch_hu: NDArray[np.float32]
+    ct_patch: NDArray[np.float32]
+    anatomy_patch: NDArray[np.uint8] | None
+    center_zyx: tuple[float, float, float]
+    requested_start_zyx: Shape3D
+    requested_end_exclusive_zyx: Shape3D
+    source_start_zyx: Shape3D
+    source_end_exclusive_zyx: Shape3D
+    destination_start_zyx: Shape3D
+    destination_end_exclusive_zyx: Shape3D
+    positive_voxels_in_patch: int
+    source_marks: tuple[NonNoduleMark, ...]
+
+
+@dataclass(frozen=True)
+class RejectedNegativeCandidate:
+    """Candidato negativo descartado por higiene anti-contaminación o fuera de dominio."""
+
+    center_zyx: tuple[float, float, float]
+    reason: str
+    positive_voxels_in_patch: int
+
+
+@dataclass(frozen=True)
+class NegativeExtractionSummary:
+    """Resumen auditable de la extracción de parches negativos de un paciente."""
+
+    raw_count: int
+    deduplicated_count: int
+    clean_candidates_count: int
+    rejected_candidates: tuple[RejectedNegativeCandidate, ...]
+    selected_patches: tuple[ExtractedNegativePatch, ...]
 
 
 @dataclass(frozen=True)
@@ -390,3 +452,279 @@ def save_patch_preview(
         "coronal_y": central_y,
         "sagittal_x": central_x,
     }
+
+
+def load_negatives_config(config_path: Path) -> NegativesConfig:
+    """Carga la sección `negatives` desde `configs/preprocess.yaml`."""
+    if not config_path.exists():
+        raise FileNotFoundError(f"No existe el archivo de configuración: {config_path}")
+    with config_path.open("r", encoding="utf-8") as f:
+        data = yaml.safe_load(f)
+    raw = data.get("negatives", {}) if isinstance(data, dict) else {}
+    if not isinstance(raw, dict):
+        raise ValueError(f"Sección 'negatives' inválida en {config_path}")
+    return NegativesConfig(
+        max_negatives_per_patient=int(raw.get("max_negatives_per_patient", 4)),
+        negative_selection_seed=int(raw.get("negative_selection_seed", 42)),
+        dedup_distance_mm=float(raw.get("dedup_distance_mm", 5.0)),
+        pad_value_hu=float(raw.get("pad_value_hu", -1024.0)),
+    )
+
+
+def map_voxel_zyx_to_resampled(
+    z_idx: int,
+    y_px: int,
+    x_px: int,
+    spacing_before_zyx: Spacing3D,
+    spacing_after_zyx: Spacing3D,
+) -> tuple[float, float, float]:
+    """Transforma un índice `(z, y, x)` del volumen original al volumen remuestreado."""
+    return (
+        float(z_idx) * float(spacing_before_zyx[0]) / float(spacing_after_zyx[0]),
+        float(y_px) * float(spacing_before_zyx[1]) / float(spacing_after_zyx[1]),
+        float(x_px) * float(spacing_before_zyx[2]) / float(spacing_after_zyx[2]),
+    )
+
+
+def deduplicate_non_nodules(
+    marks: Sequence[NonNoduleMark],
+    spacing_before_zyx: Spacing3D,
+    spacing_after_zyx: Spacing3D = (1.0, 1.0, 1.0),
+    dedup_distance_mm: float = 5.0,
+) -> list[DeduplicatedNegative]:
+    """Deduplica puntos `nonNodule` cercanos entre lectores por componentes conexas (mm)."""
+    if not marks:
+        return []
+    if dedup_distance_mm < 0.0:
+        raise ValueError(f"dedup_distance_mm debe ser >= 0, recibido: {dedup_distance_mm}")
+
+    mapped: list[tuple[tuple[float, float, float], NonNoduleMark]] = [
+        (
+            map_voxel_zyx_to_resampled(
+                m.z_index, m.y_px, m.x_px, spacing_before_zyx, spacing_after_zyx
+            ),
+            m,
+        )
+        for m in marks
+    ]
+    mapped.sort(
+        key=lambda item: (
+            round(item[0][0], 4),
+            round(item[0][1], 4),
+            round(item[0][2], 4),
+            item[1].session_index,
+            item[1].global_index,
+        )
+    )
+
+    n = len(mapped)
+    coords_mm = np.asarray(
+        [
+            [
+                c[0] * spacing_after_zyx[0],
+                c[1] * spacing_after_zyx[1],
+                c[2] * spacing_after_zyx[2],
+            ]
+            for c, _ in mapped
+        ],
+        dtype=np.float64,
+    )
+
+    visited = [False] * n
+    clusters: list[DeduplicatedNegative] = []
+
+    for start in range(n):
+        if visited[start]:
+            continue
+        queue: deque[int] = deque([start])
+        visited[start] = True
+        comp: list[int] = []
+        while queue:
+            curr = queue.popleft()
+            comp.append(curr)
+            for nxt in range(n):
+                if visited[nxt]:
+                    continue
+                dist_mm = float(np.linalg.norm(coords_mm[curr] - coords_mm[nxt]))
+                if dist_mm <= dedup_distance_mm:
+                    visited[nxt] = True
+                    queue.append(nxt)
+
+        comp_coords = np.asarray([mapped[i][0] for i in comp], dtype=np.float64)
+        mean_c = comp_coords.mean(axis=0)
+        comp_marks = tuple(mapped[i][1] for i in comp)
+        sessions = tuple(sorted({m.session_index for m in comp_marks}))
+        clusters.append(
+            DeduplicatedNegative(
+                center_zyx=(float(mean_c[0]), float(mean_c[1]), float(mean_c[2])),
+                source_marks=comp_marks,
+                reader_sessions=sessions,
+            )
+        )
+
+    clusters.sort(key=lambda cl: (cl.center_zyx[0], cl.center_zyx[1], cl.center_zyx[2]))
+    return clusters
+
+
+def extract_clean_negative_patches(
+    ct_volume_hu: NDArray[np.float32],
+    positive_union_mask: NDArray[Any],
+    non_nodule_marks: Sequence[NonNoduleMark],
+    spacing_before_zyx: Spacing3D,
+    spacing_after_zyx: Spacing3D = (1.0, 1.0, 1.0),
+    anatomy_volume: NDArray[np.uint8] | None = None,
+    patch_config: PatchConfig | None = None,
+    intensity_config: IntensityConfig | None = None,
+    negatives_config: NegativesConfig | None = None,
+) -> NegativeExtractionSummary:
+    """Extrae parches negativos `nonNodule` `64³` con higiene estricta (0 vóxeles positivos)."""
+    p_cfg = patch_config if patch_config is not None else PatchConfig()
+    i_cfg = intensity_config if intensity_config is not None else IntensityConfig()
+    n_cfg = negatives_config if negatives_config is not None else NegativesConfig()
+
+    if ct_volume_hu.ndim != 3 or positive_union_mask.ndim != 3:
+        raise ValueError("ct_volume_hu y positive_union_mask deben ser 3D (Z, Y, X).")
+    if ct_volume_hu.shape != positive_union_mask.shape:
+        raise ValueError(
+            "ct_volume_hu y positive_union_mask deben tener el mismo shape: "
+            f"{ct_volume_hu.shape} vs {positive_union_mask.shape}"
+        )
+    if anatomy_volume is not None and anatomy_volume.shape != ct_volume_hu.shape:
+        raise ValueError(
+            f"anatomy_volume tiene shape incompatible: {anatomy_volume.shape} vs "
+            f"{ct_volume_hu.shape}"
+        )
+
+    ct_f32 = np.asarray(ct_volume_hu, dtype=np.float32)
+    pos_bool = np.asarray(positive_union_mask > 0, dtype=np.uint8)
+    vol_shape: Shape3D = (int(ct_f32.shape[0]), int(ct_f32.shape[1]), int(ct_f32.shape[2]))
+
+    dedup_list = deduplicate_non_nodules(
+        marks=non_nodule_marks,
+        spacing_before_zyx=spacing_before_zyx,
+        spacing_after_zyx=spacing_after_zyx,
+        dedup_distance_mm=n_cfg.dedup_distance_mm,
+    )
+
+    clean_patches: list[ExtractedNegativePatch] = []
+    rejected: list[RejectedNegativeCandidate] = []
+
+    for candidate in dedup_list:
+        req_s, req_e, src_s, src_e, dst_s, dst_e = _compute_centered_bounds(
+            center_zyx=candidate.center_zyx,
+            patch_shape_zyx=p_cfg.size_zyx,
+            volume_shape_zyx=vol_shape,
+        )
+        if not all(src_e[i] > src_s[i] for i in range(3)):
+            rejected.append(
+                RejectedNegativeCandidate(
+                    center_zyx=candidate.center_zyx,
+                    reason="out_of_bounds",
+                    positive_voxels_in_patch=0,
+                )
+            )
+            continue
+
+        pos_patch = _copy_subvolume(
+            pos_bool, p_cfg.size_zyx, src_s, src_e, dst_s, dst_e, fill_value=0
+        )
+        pos_voxels = int(np.count_nonzero(pos_patch > 0))
+        if pos_voxels > 0:
+            rejected.append(
+                RejectedNegativeCandidate(
+                    center_zyx=candidate.center_zyx,
+                    reason="positive_contamination",
+                    positive_voxels_in_patch=pos_voxels,
+                )
+            )
+            continue
+
+        ct_patch_hu = np.asarray(
+            _copy_subvolume(
+                ct_f32,
+                p_cfg.size_zyx,
+                src_s,
+                src_e,
+                dst_s,
+                dst_e,
+                fill_value=float(n_cfg.pad_value_hu),
+            ),
+            dtype=np.float32,
+        )
+        ct_patch = (
+            normalize_hu(ct_patch_hu, hu_min=i_cfg.hu_min, hu_max=i_cfg.hu_max)
+            if i_cfg.clip_and_normalize
+            else ct_patch_hu.copy()
+        )
+        anat_patch = (
+            np.asarray(
+                _copy_subvolume(
+                    anatomy_volume,
+                    p_cfg.size_zyx,
+                    src_s,
+                    src_e,
+                    dst_s,
+                    dst_e,
+                    fill_value=0,
+                ),
+                dtype=np.uint8,
+            )
+            if anatomy_volume is not None
+            else None
+        )
+
+        clean_patches.append(
+            ExtractedNegativePatch(
+                candidate_id="",
+                ct_patch_hu=ct_patch_hu,
+                ct_patch=ct_patch,
+                anatomy_patch=anat_patch,
+                center_zyx=candidate.center_zyx,
+                requested_start_zyx=req_s,
+                requested_end_exclusive_zyx=req_e,
+                source_start_zyx=src_s,
+                source_end_exclusive_zyx=src_e,
+                destination_start_zyx=dst_s,
+                destination_end_exclusive_zyx=dst_e,
+                positive_voxels_in_patch=0,
+                source_marks=candidate.source_marks,
+            )
+        )
+
+    clean_count = len(clean_patches)
+    max_neg = max(0, int(n_cfg.max_negatives_per_patient))
+    if clean_count > max_neg:
+        rng = np.random.default_rng(n_cfg.negative_selection_seed)
+        selected_indices = sorted(
+            int(idx) for idx in rng.choice(clean_count, size=max_neg, replace=False).tolist()
+        )
+        chosen = [clean_patches[idx] for idx in selected_indices]
+    else:
+        chosen = clean_patches
+
+    numbered = tuple(
+        ExtractedNegativePatch(
+            candidate_id=f"non_nodule_{i:02d}",
+            ct_patch_hu=p.ct_patch_hu,
+            ct_patch=p.ct_patch,
+            anatomy_patch=p.anatomy_patch,
+            center_zyx=p.center_zyx,
+            requested_start_zyx=p.requested_start_zyx,
+            requested_end_exclusive_zyx=p.requested_end_exclusive_zyx,
+            source_start_zyx=p.source_start_zyx,
+            source_end_exclusive_zyx=p.source_end_exclusive_zyx,
+            destination_start_zyx=p.destination_start_zyx,
+            destination_end_exclusive_zyx=p.destination_end_exclusive_zyx,
+            positive_voxels_in_patch=p.positive_voxels_in_patch,
+            source_marks=p.source_marks,
+        )
+        for i, p in enumerate(chosen, start=1)
+    )
+
+    return NegativeExtractionSummary(
+        raw_count=len(non_nodule_marks),
+        deduplicated_count=len(dedup_list),
+        clean_candidates_count=clean_count,
+        rejected_candidates=tuple(rejected),
+        selected_patches=numbered,
+    )
