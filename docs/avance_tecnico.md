@@ -66,16 +66,16 @@ Adicionalmente, en el script exploratorio `08_preparar_parche_3d.py` (archivado 
   - **QA estratificado:** `168/168 (100.00 %)` aprobados; **`mask_complete = True` en `168/168 (100.00 %)`**.
   - Sobre consenso `≥ 2/4` (`n = 125`): error volumétrico mediano `3.0413 %` (pequeños `< 1000 mm³`: `4.2111 %`; grandes `≥ 1000 mm³`: `0.7420 %`, máx. `3.6440 %`) y diferencia en diámetro equivalente mediana **`0.0846 mm`** (máx. **`0.3891 mm`** ≤ `0.5 mm`).
 - **Suite de verificación (`lung-venv`):**
-  - `python -m mypy src tests`: `Success: no issues found in 17 source files`.
+  - `python -m mypy src tests`: `Success: no issues found in 20 source files`.
   - `python -m ruff check src scripts tests`: `All checks passed!`.
-  - `python -m pytest -q`: **41 passed** (`test_resampling.py`: 7, `test_consensus.py`: 5, `test_metrics.py`: 3, `test_patches.py`: 6, `test_anatomy.py`: 6, `test_xml_negatives.py`: 4, `test_splits.py`: 5, `test_dataset.py`: 5).
+  - `python -m pytest -q`: **47 passed** (`test_resampling.py`: 7, `test_consensus.py`: 5, `test_metrics.py`: 3, `test_patches.py`: 6, `test_anatomy.py`: 6, `test_xml_negatives.py`: 4, `test_splits.py`: 5, `test_dataset.py`: 5, `test_models.py`: 6).
 - **Hito 5 completado (`anatomy.py`, `io_dicom.py`, `consensus.py`, `patches.py`, `splits.py`, `scripts/run_hito5_dataset.py`):**
   - **50 / 50 pacientes** procesados con caché anatómica canónica de 4 clases (`data/interim/anatomy/`), generando **`320` muestras** (`168` positivos: `125` consenso `≥ 2/4` + `43` de 1 lector; `152` negativos limpios `nonNodule` con `0` contaminación positiva y `0` micronódulos `< 3 mm`; `94` descartados por `positive_mask_overlap` y `82` por `small_nodule_point_inside`).
   - **Integridad:** `320 / 320 (100 %)` de `anatomy_patch.npy` en `uint8` `(64, 64, 64)` `{0..4}`; `168 / 168 (100 %)` de cobertura en los 8 atributos XML (`145` sólidos / `23` subsólidos).
   - **Contacto yuxtavascular (`contact_mask_source`):** `67 / 168 (39.88 %)` positivos (`52/125 = 41.60 %` en `consensus`; `15/43 = 34.88 %` en `single_reader`).
   - **Splits anti-fuga (`data/processed/splits.json`, `seed=42`, `0` fuga, `50/50` cobertura):** `train` (`34` pac., `110` pos., `107` neg., `43` juxta, `17` subsólidos), `val` (`8` pac., `28` pos., `20` neg., `11` juxta, `4` subsólidos), `test` (`8` pac., `30` pos., `25` neg., `13` juxta, `2` subsólidos).
 - **Decisión arquitectónica (evolución del Hito 5):** Antes de entrenar modelos de Deep Learning, el **Hito 5** evoluciona hacia la construcción del **dataset enriquecido multi-canal y libre de fuga**: contexto anatómico de 4 clases en caché intermedia (`data/interim/anatomy/`), extracción de negativos difíciles reales (`nonNodule` de los XML con 0 contaminación positiva), agregación de atributos radiológicos XML (para análisis estratificado sólidos vs. subsólidos y aislados vs. yuxtavasculares), splits estrictos por paciente (`70/15/15`, `seed: 42`) y diseño preparado para robustez ante dominio y cortes gruesos.
-- **Estado de Deep Learning (Hito 6 en curso — Sub-hito 6.1 completado):** Contrato cerrado en `docs/hitos/hito-6.md` con implementación en **PyTorch `2.6.0+cu124` puro** (`InstanceNorm3d`, sin `monai`) y entrenamiento de `M1` también con negativos `nonNodule` para ablación justa. Implementados `configs/train.yaml`, `src/lung_nodule/dataset.py` y `tests/test_dataset.py`, verificados sobre los 50 pacientes reales (`M1`: `188/41/48`; `M2`: `217/48/55`; `0` NaN/Inf). Pendiente Sub-hitos 6.2–6.5 (arquitectura, entrenamiento y evaluación).
+- **Estado de Deep Learning (Hito 6 en curso — Sub-hitos 6.1 y 6.2 completados):** Implementados `configs/train.yaml`, `src/lung_nodule/dataset.py`, `src/lung_nodule/models.py` (`LungNoduleUNet3D` en PyTorch `2.6.0+cu124` puro con `InstanceNorm3d`, canales `(24, 48, 96, 192)`, `M1`: `3.151M` params / `0.875 GB` VRAM pico; `M2`: `3.154M` params / `0.945 GB` VRAM pico con `batch_size=4` y AMP en RTX 4060) y `src/lung_nodule/losses.py`. Pendiente Sub-hitos 6.3–6.5 (entrenamiento y evaluación).
 
 ---
 
@@ -85,5 +85,5 @@ Adicionalmente, en el script exploratorio `08_preparar_parche_3d.py` (archivado 
 | :--- | :--- | :--- |
 | **Hito 4** | Pipeline modular, remuestreo isotrópico `1×1×1 mm` y lote piloto de 50 pacientes (`168` nódulos, `100 %` QA y `mask_complete`). | **Completado** |
 | **Hito 5** | Contexto anatómico de 4 clases (`TotalSegmentator`), negativos difíciles `nonNodule`, atributos radiológicos XML y splits anti-fuga `70/15/15` (`docs/hitos/hito-5.md`). | **Completado** (`50` pac., `320` muestras, `36` tests) |
-| **Hito 6** | Línea base 3D U-Net (`M1`) vs. modelo con contexto anatómico 4 clases + `mask_soft` + `nonNodule` + MC Dropout (`M2`), evaluación estratificada, estrés `3 mm`/`5 mm` y test externo *zero-shot* en LNDb (`docs/hitos/hito-6.md`). | **En curso** (Sub-hito 6.1 verificado; pendiente 6.2–6.5) |
+| **Hito 6** | Línea base 3D U-Net (`M1`) vs. modelo con contexto anatómico 4 clases + `mask_soft` + `nonNodule` + MC Dropout (`M2`), evaluación estratificada, estrés `3 mm`/`5 mm` y test externo *zero-shot* en LNDb (`docs/hitos/hito-6.md`). | **En curso** (Sub-hitos 6.1–6.2 verificados; pendiente 6.3–6.5) |
 | **Hito 7** | Estimación de incertidumbre, calibración contra variabilidad inter-lector (`mask_soft`) y comparativa reproducible. | Propuesto |

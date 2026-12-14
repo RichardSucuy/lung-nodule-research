@@ -131,18 +131,20 @@ models/<exp_name>/
 
 ## 8. Resultados Verificados
 
-### Completado y verificado (Sub-hito 6.1)
-- **Decisiones de contrato y seguridad:** confirmado `.gitignore` ignorando `models/` y `*.pt`; cerradas la implementación en PyTorch `2.6.0+cu124` puro con `InstanceNorm3d` (sin `monai`) y la inclusión de negativos `nonNodule` también en el entrenamiento de `M1` para ablación `AUC`/`F1` 100 % justa.
-- **Configuración, Dataset y pruebas CPU (`configs/train.yaml`, `src/lung_nodule/dataset.py`, `tests/test_dataset.py`):**
-  - Implementadas `load_train_config`, `normalize_ct_hu`, `encode_anatomy_onehot` (`4` canales binarios `float32`), `apply_synchronized_3d_augmentation` (flips `Z/Y/X` + rotaciones `90°` axiales sincronizadas) y `LungNodulePatchDataset` (modos `m1` y `m2`, bloqueo estricto de `augment=True` en `val`/`test`).
-  - Verificadas **5 pruebas unitarias en CPU** (`test_dataset.py`).
-- **Verificación sobre los 50 pacientes reales (`data/processed/manifest.csv` + `splits.json`, `0` NaN/Inf, `0` errores):**
-  - **Modo `m1`** (`(1, 64, 64, 64)`, `float32` en `[0, 1]`): `train = 188` (`81` pos + `107` neg), `val = 41` (`21` pos + `20` neg), `test = 48` (`23` pos + `25` neg) — total `277`.
-  - **Modo `m2`** (`(5, 64, 64, 64)`, `float32` en `[0, 1]`): `train = 217` (`110` pos + `107` neg), `val = 48` (`28` pos + `20` neg), `test = 55` (`30` pos + `25` neg) — total `320`.
+### Completado y verificado (Sub-hitos 6.1 y 6.2)
+- **Sub-hito 6.1 — Configuración, Dataset y pruebas CPU (`configs/train.yaml`, `src/lung_nodule/dataset.py`, `tests/test_dataset.py`):**
+  - Confirmado `.gitignore` ignorando `models/` y `*.pt`; cerradas la implementación en PyTorch `2.6.0+cu124` puro con `InstanceNorm3d` (sin `monai`) y la inclusión de negativos `nonNodule` también en el entrenamiento de `M1` para ablación `AUC`/`F1` 100 % justa.
+  - Verificadas **5 pruebas unitarias en CPU** (`test_dataset.py`) y los 50 pacientes reales (`M1`: `188/41/48` = `277`; `M2`: `217/48/55` = `320`; `0` NaN/Inf).
+- **Sub-hito 6.2 — Arquitectura 3D U-Net `M1`/`M2`, pérdidas y smoke test GPU (`src/lung_nodule/models.py`, `src/lung_nodule/losses.py`, `tests/test_models.py`):**
+  - Implementada `LungNoduleUNet3D` en PyTorch puro (`Conv3d + InstanceNorm3d + LeakyReLU + Dropout3d`, canales base `(24, 48, 96, 192)`), helper `enable_mc_dropout` (mantiene `InstanceNorm3d` en `eval()` y activa solo `Dropout3d`) y pérdidas `soft_dice_loss_positives_only`, `compute_m1_loss` y `compute_m2_loss`.
+  - Verificadas **6 pruebas unitarias en CPU** (`test_models.py`): shapes `M1`/`M2`, pérdidas finitas en batches mixtos / 100 % positivos / 100 % negativos, `backward()` con gradientes no nulos y estocasticidad de `enable_mc_dropout`.
+  - **Smoke test real en GPU (`NVIDIA GeForce RTX 4060 Laptop GPU`, `batch_size=4`, `64³`, AMP):**
+    - **M1:** **`3,151,369`** parámetros | pérdida inicial `1.5886` (`finite=True`) | pico VRAM `allocated`: **`0.875 GB`** (`reserved`: `1.270 GB`).
+    - **M2:** **`3,154,154`** parámetros (`+0.09 %` vs. M1) | pérdida inicial `1.9277` (`finite=True`) | pico VRAM `allocated`: **`0.945 GB`** (`reserved`: `1.281 GB`).
 - **Suite de verificación ejecutada en `lung-venv`:**
-  - `python -m mypy src tests`: `Success: no issues found in 17 source files` (exit `0`).
+  - `python -m mypy src tests`: `Success: no issues found in 20 source files` (exit `0`).
   - `python -m ruff check src scripts tests`: `All checks passed!` (exit `0`).
-  - `python -m pytest -q`: **`41 passed`** (exit `0`).
+  - `python -m pytest -q`: **`47 passed in 4.22s`** (exit `0`).
 
 ### Pendiente de ejecución
-- Sub-hitos **6.2**, **6.3**, **6.4** y **6.5**.
+- Sub-hitos **6.3**, **6.4** y **6.5**.
