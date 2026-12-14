@@ -131,20 +131,43 @@ models/<exp_name>/
 
 ## 8. Resultados Verificados
 
-### Completado y verificado (Sub-hitos 6.1 y 6.2)
+### Completado y verificado (Sub-hitos 6.1, 6.2 y 6.3)
 - **Sub-hito 6.1 — Configuración, Dataset y pruebas CPU (`configs/train.yaml`, `src/lung_nodule/dataset.py`, `tests/test_dataset.py`):**
   - Confirmado `.gitignore` ignorando `models/` y `*.pt`; cerradas la implementación en PyTorch `2.6.0+cu124` puro con `InstanceNorm3d` (sin `monai`) y la inclusión de negativos `nonNodule` también en el entrenamiento de `M1` para ablación `AUC`/`F1` 100 % justa.
   - Verificadas **5 pruebas unitarias en CPU** (`test_dataset.py`) y los 50 pacientes reales (`M1`: `188/41/48` = `277`; `M2`: `217/48/55` = `320`; `0` NaN/Inf).
 - **Sub-hito 6.2 — Arquitectura 3D U-Net `M1`/`M2`, pérdidas y smoke test GPU (`src/lung_nodule/models.py`, `src/lung_nodule/losses.py`, `tests/test_models.py`):**
   - Implementada `LungNoduleUNet3D` en PyTorch puro (`Conv3d + InstanceNorm3d + LeakyReLU + Dropout3d`, canales base `(24, 48, 96, 192)`), helper `enable_mc_dropout` (mantiene `InstanceNorm3d` en `eval()` y activa solo `Dropout3d`) y pérdidas `soft_dice_loss_positives_only`, `compute_m1_loss` y `compute_m2_loss`.
-  - Verificadas **6 pruebas unitarias en CPU** (`test_models.py`): shapes `M1`/`M2`, pérdidas finitas en batches mixtos / 100 % positivos / 100 % negativos, `backward()` con gradientes no nulos y estocasticidad de `enable_mc_dropout`.
-  - **Smoke test real en GPU (`NVIDIA GeForce RTX 4060 Laptop GPU`, `batch_size=4`, `64³`, AMP):**
-    - **M1:** **`3,151,369`** parámetros | pérdida inicial `1.5886` (`finite=True`) | pico VRAM `allocated`: **`0.875 GB`** (`reserved`: `1.270 GB`).
-    - **M2:** **`3,154,154`** parámetros (`+0.09 %` vs. M1) | pérdida inicial `1.9277` (`finite=True`) | pico VRAM `allocated`: **`0.945 GB`** (`reserved`: `1.281 GB`).
+  - Verificadas **6 pruebas unitarias en CPU** (`test_models.py`) y smoke test GPU (`batch_size=4`, AMP): `M1` (`3,151,369` params, `0.875 GB` VRAM) y `M2` (`3,154,154` params, `0.945 GB` VRAM).
+- **Sub-hito 6.3 — Métricas 3D, entrenamiento piloto y evaluación estratificada `M1` vs. `M2` (`src/lung_nodule/metrics.py`, `scripts/train_segmentation.py`, `scripts/eval_stratified.py`, `tests/test_metrics.py`):**
+  - **Entrenamiento piloto en RTX 4060 (`seed=42`, `batch_size=4`, `AdamW`, `CosineAnnealingLR`, AMP, `early_stopping_patience=15`):**
+
+| Modelo | Épocas corridas | Mejor época | `train_loss` (mejor) | `val_loss` (mejor) | `val_dice_consensus` | `val_auc` (mejor época) | Tiempo | Pico VRAM |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **`m1_pilot`** | `60 / 60` | `51` | `0.2147` | `0.2042` | `0.7667` | `0.5238` | `335.7 s` | `0.902 GB` |
+| **`m2_pilot`** | `52 / 60` (ES) | `37` | `0.6670` | `0.7866` | `0.7056` | `0.7589` *(pico `0.8098` ep. 40)* | `434.1 s` | `0.972 GB` |
+
+  - **Evaluación estratificada en `test` (`8` pacientes, `models/eval_hito6_pilot_test.json`, modo determinista `eval()`, umbral `0.5`):**
+
+| Estrato / Métrica (`test`) | `n` | **M1 (`m1_pilot`)** | **M2 (`m2_pilot`)** | Diferencia (`M2 - M1`) |
+| :--- | :---: | :---: | :---: | :---: |
+| **Consenso `≥ 2/4` — Global** (Dice medio / med. / HD95 med.) | `23` | `0.7938` / `0.8140` / `1.25 mm` (`0` vacías) | `0.7516` / `0.7847` / `1.41 mm` (`0` vacías) | `-0.0422` Dice (`+0.17 mm` HD95) |
+| **Aislados** (Dice medio / med. / HD95 med.) | `12` | `0.7756` / `0.7914` / `1.41 mm` | `0.7357` / `0.7770` / `1.41 mm` | `-0.0399` Dice |
+| **Yuxtavasculares** (Dice medio / med. / HD95 med.) | `11` | `0.8137` / `0.8233` / `1.00 mm` | `0.7690` / `0.8041` / `2.00 mm` | `-0.0447` Dice (`+1.00 mm` HD95) |
+| **Sólidos (`texture > 3`)** (Dice medio / med.) | `23` | `0.7938` / `0.8140` | `0.7516` / `0.7847` | `-0.0422` Dice |
+| **Subsólidos (`texture ≤ 3`, consenso `≥ 2/4`)** | `0` | `N/A` | `N/A` | Ambos subsólidos en `test` son `reader_count == 1` |
+| **Todos los positivos (`mask_soft ≥ 0.25`)** (Dice medio / med. / HD95) | `30` | `0.6818` / `0.7352` / `2.00 mm` | `0.6312` / `0.7201` / `2.00 mm` | `-0.0506` Dice |
+| **FP vs. todos los positivos (`n=30` vs. `25` nonNodule)** (`seg_p999`) | `55` | `AUC 0.5200` / `F1 0.6102` / `Spec 0.5600` | `AUC 0.5027` / `F1 0.4746` / `Spec 0.4000` | `-0.0173` AUC |
+| **FP vs. todos los positivos (`M2 cls_head` vs. `M1 seg_p999`)** | `55` | `AUC 0.5200` / `F1 0.6102` / `Spec 0.5600` | **`AUC 0.8653` / `F1 0.8000` / `Spec 0.8800`** | **`+0.3453` AUC / `+0.1898` F1 / `+32.0 pp` Spec** |
+| **FP vs. consenso `≥ 2/4` (`M2 cls_head` vs. `M1 seg_p999`)** | `48` | `AUC 0.5774` / `F1 0.6122` / `Spec 0.5600` | **`AUC 0.8609` / `F1 0.7907` / `Spec 0.8800`** | **`+0.2835` AUC / `+0.1785` F1 / `+32.0 pp` Spec** |
+
+  - **Lectura honesta del piloto (sin maquillar):**
+    - **Dónde ganó M2 con claridad:** reducción de falsos positivos `nonNodule` mediante la cabeza auxiliar del *bottleneck* (`AUC = 0.8653` vs. `0.5200` en M1; especificidad `88.0 %` vs. `56.0 %`, reduciendo falsos positivos de `11/25` a `3/25`).
+    - **Dónde ganó M1:** segmentación 3D binaria a umbral `0.5` en todos los estratos (`Dice = 0.7938` vs. `0.7516` global; `0.8137` vs. `0.7690` en yuxtavasculares). Esto es consistente con dos factores del piloto: (i) `M2` entrena contra `mask_soft` (incluyendo lesiones `reader_count == 1` con valor `0.25`) en lugar de máscaras binarias duras, lo cual desplaza sus probabilidades hacia el centro al aplicar umbral `0.5`; y (ii) `M2` optimiza 5 canales y doble objetivo con `Dropout3d(0.2)` sobre solo `34` pacientes en `train`.
+    - **Overfitting y limitaciones:** `M1` no mostró sobreajuste (`val_loss 0.2042 <= train_loss 0.2147`). `M2` mostró brecha moderada en pérdida total (`val_loss 0.7866` vs. `train_loss 0.6670`), aunque generalizó bien a `test` (`Dice 0.7516` > `val 0.7056`, `AUC 0.8653` > `val 0.7589`). Los `2` nódulos subsólidos de `test` (`LIDC-IDRI-0006/nodule_04` y `LIDC-IDRI-0026/nodule_02`, `texture = 1.0`) tienen `reader_count == 1`, dejando `n = 0` subsólidos en consenso `≥ 2/4` en este piloto de 50 pacientes.
 - **Suite de verificación ejecutada en `lung-venv`:**
   - `python -m mypy src tests`: `Success: no issues found in 20 source files` (exit `0`).
   - `python -m ruff check src scripts tests`: `All checks passed!` (exit `0`).
-  - `python -m pytest -q`: **`47 passed in 4.22s`** (exit `0`).
+  - `python -m pytest -q`: **`49 passed in 5.71s`** (exit `0`).
 
 ### Pendiente de ejecución
-- Sub-hitos **6.3**, **6.4** y **6.5**.
+- Sub-hitos **6.4** (calibración MC Dropout + estrés `3 mm`/`5 mm`) y **6.5** (validación externa *zero-shot* en LNDb y preparación para escalado en Modal Labs).

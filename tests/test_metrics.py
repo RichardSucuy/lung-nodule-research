@@ -8,6 +8,10 @@ import numpy as np
 import pytest
 
 from lung_nodule.metrics import (
+    compute_classification_metrics,
+    compute_dice_3d,
+    compute_hd95_mm,
+    compute_segmentation_cls_score,
     dice_3d,
     equivalent_spherical_diameter_mm,
     iou_3d,
@@ -61,3 +65,39 @@ def test_metrics_reject_invalid_inputs() -> None:
         dice_3d(a, b)
     with pytest.raises(ValueError, match=">= 0"):
         equivalent_spherical_diameter_mm(-1.0)
+
+
+def test_hd95_exact_shift_and_empty_mask() -> None:
+    """HD95 en cubos desplazados exactamente 3 mm devuelve 3.0 mm, y None si hay máscara vacía."""
+    pred = np.zeros((32, 32, 32), dtype=np.uint8)
+    target = np.zeros((32, 32, 32), dtype=np.uint8)
+    target[10:20, 10:20, 10:20] = 1
+    pred[10:20, 10:20, 13:23] = 1  # Desplazado exactamente +3 vóxeles en X (3.0 mm)
+
+    assert compute_dice_3d(target, target) == 1.0
+    assert compute_hd95_mm(target, target, spacing_mm=(1.0, 1.0, 1.0)) == pytest.approx(0.0)
+    assert compute_hd95_mm(pred, target, spacing_mm=(1.0, 1.0, 1.0)) == pytest.approx(3.0)
+
+    empty = np.zeros((32, 32, 32), dtype=np.uint8)
+    assert compute_hd95_mm(empty, target) is None
+    assert compute_dice_3d(empty, target) == 0.0
+    assert compute_dice_3d(empty, empty) == 1.0
+
+
+def test_classification_metrics_and_seg_score() -> None:
+    """Valida ROC-AUC, F1, especificidad y puntaje de segmentación p999."""
+    y_true = [1, 1, 1, 0, 0, 0]
+    y_score = [0.95, 0.85, 0.60, 0.40, 0.15, 0.05]
+    res = compute_classification_metrics(y_true, y_score, threshold=0.5)
+    assert res["roc_auc"] == pytest.approx(1.0)
+    assert res["f1"] == pytest.approx(1.0)
+    assert res["sensitivity"] == pytest.approx(1.0)
+    assert res["specificity"] == pytest.approx(1.0)
+
+    # Una sola clase -> roc_auc = None sin lanzar error
+    single = compute_classification_metrics([1, 1], [0.8, 0.9], threshold=0.5)
+    assert single["roc_auc"] is None
+
+    prob_map = np.zeros((16, 16, 16), dtype=np.float32)
+    prob_map[0, 0, :10] = 0.85
+    assert compute_segmentation_cls_score(prob_map, mode="p999") == pytest.approx(0.85, abs=1e-4)

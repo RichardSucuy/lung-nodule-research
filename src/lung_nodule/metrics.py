@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
 from typing import Any
 
 import numpy as np
 from numpy.typing import NDArray
+from scipy.ndimage import binary_erosion, distance_transform_edt, generate_binary_structure
+from sklearn.metrics import f1_score, roc_auc_score
 
 Spacing3D = tuple[float, float, float]
 
@@ -85,3 +88,96 @@ def equivalent_spherical_diameter_mm(volume_mm3: float) -> float:
 def mask_equivalent_diameter_mm(mask_zyx: NDArray[Any], spacing_zyx: Spacing3D) -> float:
     """Calcula el diámetro esférico equivalente en mm directamente desde una máscara 3D."""
     return equivalent_spherical_diameter_mm(physical_volume_mm3(mask_zyx, spacing_zyx))
+
+
+def compute_dice_3d(pred_binary: NDArray[Any], target_binary: NDArray[Any]) -> float:
+    """Calcula Dice 3D binario (1.0 si ambas vacías, 0.0 si solo una está vacía)."""
+    return dice_3d(pred_binary, target_binary)
+
+
+def compute_hd95_mm(
+    pred_binary: NDArray[Any],
+    target_binary: NDArray[Any],
+    spacing_mm: Spacing3D = (1.0, 1.0, 1.0),
+) -> float | None:
+    """Calcula la distancia de superficie simétrica al percentil 95 (HD95) en mm.
+
+    Retorna ``None`` explícitamente si alguna de las dos máscaras está vacía.
+    """
+    bool_pred, bool_target = _validate_mask_pair(pred_binary, target_binary)
+    if not np.any(bool_pred) or not np.any(bool_target):
+        return None
+
+    struct = generate_binary_structure(3, 1)
+    surf_pred = bool_pred ^ binary_erosion(bool_pred, structure=struct, border_value=0)
+    surf_target = bool_target ^ binary_erosion(bool_target, structure=struct, border_value=0)
+
+    if not np.any(surf_pred):
+        surf_pred = bool_pred
+    if not np.any(surf_target):
+        surf_target = bool_target
+
+    dt_target = np.asarray(
+        distance_transform_edt(~surf_target, sampling=spacing_mm), dtype=np.float64
+    )
+    dt_pred = np.asarray(
+        distance_transform_edt(~surf_pred, sampling=spacing_mm), dtype=np.float64
+    )
+
+    d_p2t = dt_target[surf_pred]
+    d_t2p = dt_pred[surf_target]
+    all_dists = np.concatenate([d_p2t, d_t2p])
+    return float(np.percentile(all_dists, 95))
+
+
+def compute_classification_metrics(
+    y_true: Sequence[int | float] | NDArray[Any],
+    y_score: Sequence[float] | NDArray[Any],
+    threshold: float = 0.5,
+) -> dict[str, float | int | None]:
+    """Calcula ROC-AUC (seguro si hay una sola clase), F1, sensibilidad y especificidad."""
+    yt = np.asarray(y_true, dtype=np.int32)
+    ys = np.asarray(y_score, dtype=np.float64)
+    if yt.shape != ys.shape or yt.ndim != 1:
+        raise ValueError(f"y_true y y_score deben ser 1D con igual shape: {yt.shape} vs {ys.shape}")
+
+    y_pred = (ys >= float(threshold)).astype(np.int32)
+    tp = int(np.sum((yt == 1) & (y_pred == 1)))
+    tn = int(np.sum((yt == 0) & (y_pred == 0)))
+    fp = int(np.sum((yt == 0) & (y_pred == 1)))
+    fn = int(np.sum((yt == 1) & (y_pred == 0)))
+
+    auc: float | None = None
+    if len(np.unique(yt)) >= 2:
+        auc = float(roc_auc_score(yt, ys))
+
+    f1 = float(f1_score(yt, y_pred, zero_division=0))
+    sensitivity = float(tp / (tp + fn)) if (tp + fn) > 0 else 0.0
+    specificity = float(tn / (tn + fp)) if (tn + fp) > 0 else 0.0
+
+    return {
+        "roc_auc": auc,
+        "f1": f1,
+        "sensitivity": sensitivity,
+        "specificity": specificity,
+        "tp": tp,
+        "tn": tn,
+        "fp": fp,
+        "fn": fn,
+    }
+
+
+def compute_segmentation_cls_score(prob_map: NDArray[Any], mode: str = "p999") -> float:
+    """Extrae un puntaje escalar [0, 1] desde un mapa de probabilidad de segmentación."""
+    probs = np.asarray(prob_map, dtype=np.float32)
+    if probs.size == 0:
+        return 0.0
+    if mode == "max":
+        score = float(np.max(probs))
+    elif mode == "p999":
+        score = float(np.percentile(probs, 99.9))
+    elif mode == "p995":
+        score = float(np.percentile(probs, 99.5))
+    else:
+        raise ValueError(f"cls_score mode no soportado: '{mode}'. Use 'p999', 'p995' o 'max'.")
+    return float(np.clip(score, 0.0, 1.0))

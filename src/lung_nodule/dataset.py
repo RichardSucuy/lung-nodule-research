@@ -32,12 +32,16 @@ class AugmentationConfig:
 
 @dataclass(frozen=True)
 class TrainingHyperparams:
-    """Hiperparámetros base de entrenamiento e inferencia MC Dropout."""
+    """Hiperparámetros base de entrenamiento, evaluación e inferencia MC Dropout."""
 
     batch_size: int = 4
     num_workers: int = 0
     epochs: int = 60
     lr: float = 0.001
+    weight_decay: float = 0.0001
+    early_stopping_patience: int = 15
+    seg_threshold: float = 0.5
+    cls_score_mode_m1: str = "p999"
     amp: bool = True
     lambda_cls: float = 0.5
     dropout_p: float = 0.2
@@ -106,6 +110,10 @@ def load_train_config(config_path: Path) -> TrainConfig:
         num_workers=int(tr_raw.get("num_workers", 0)),
         epochs=int(tr_raw.get("epochs", 60)),
         lr=float(tr_raw.get("lr", 0.001)),
+        weight_decay=float(tr_raw.get("weight_decay", 0.0001)),
+        early_stopping_patience=int(tr_raw.get("early_stopping_patience", 15)),
+        seg_threshold=float(tr_raw.get("seg_threshold", 0.5)),
+        cls_score_mode_m1=str(tr_raw.get("cls_score_mode_m1", "p999")),
         amp=bool(tr_raw.get("amp", True)),
         lambda_cls=float(tr_raw.get("lambda_cls", 0.5)),
         dropout_p=float(tr_raw.get("dropout_p", 0.2)),
