@@ -1,0 +1,25 @@
+# Configuración declarativa de entrenamiento y evaluación — Hito 6
+
+seed: 42
+manifest_path: "data/processed/manifest.csv"
+splits_path: "data/processed/splits.json"
+output_dir: "models"
+
+ct_window_hu: [-1000.0, 400.0]
+anatomy_num_classes: 4  # Canales binarios 1..4: arteries, veins, airways, airways_wall
+
+augmentation:
+  enable_flips: true
+  enable_rot90: true
+  p_flip: 0.5
+  p_rot90: 0.5
+
+training:
+  batch_size: 4
+  num_workers: 0        # Seguro en Windows (sin sobrecarga multiprocessing.spawn)
+  epochs: 60
+  lr: 0.001
+  amp: true
+  lambda_cls: 0.5
+  dropout_p: 0.2
+  mc_samples: 20

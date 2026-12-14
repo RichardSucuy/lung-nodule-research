@@ -27,7 +27,7 @@ Verificación directa en `lung-venv` (Windows, GPU local `NVIDIA GeForce RTX 406
 | `torch` | `2.6.0+cu124` (`CUDA = True`) | Operativo en GPU RTX 4060 con soporte AMP (`torch.amp`). |
 | `scikit-learn` | `1.9.1` | Listo para ROC-AUC, F1 y Brier Score. |
 | `scipy` | `1.18.0` | Listo para HD95, transformadas de distancia y filtrado anti-aliasing. |
-| `monai` | **NO INSTALADO** | Instalar antes del Sub-hito 6.2 preservando `torch 2.6.0+cu124` (o implementar 3D U-Net modular en PyTorch puro). |
+| `monai` | **NO INSTALADO (decisión cerrada)** | Se implementa la 3D U-Net modular en **PyTorch `2.6.0+cu124` puro** (sin instalar `monai`) usando `InstanceNorm3d` para estabilidad con *batch sizes* 3D pequeños y mayor robustez ante cambio de dominio. |
 
 ---
 
@@ -51,16 +51,16 @@ Todos los tensores mantienen estrictamente la convención **`(B, C, Z, Y, X)`** 
 
 ## 4. Definición de modelos y funciones de pérdida (Ablación justa)
 
-Ambos modelos comparten exactamente la misma arquitectura base **3D U-Net** (misma profundidad, número de filtros base y bloques convolucionales, dimensionada para `RTX 4060 8 GB` usando `torch.amp.autocast("cuda")` y `GradScaler`), garantizando una comparación justa:
+Ambos modelos comparten exactamente la misma arquitectura base **3D U-Net en PyTorch puro con `InstanceNorm3d`** (misma profundidad, número de filtros base y bloques convolucionales, dimensionada para `RTX 4060 8 GB` usando `torch.amp.autocast("cuda")` y `GradScaler`), garantizando una comparación justa:
 
 | Componente | **M1 (Baseline)** | **M2 (Propuesto)** |
 | :--- | :--- | :--- |
 | **Entrada (`in_channels`)** | `1` (`CT`) | `5` (`CT` + 4 canales anatómicos one-hot) |
-| **Muestras de entrenamiento** | Solo positivos con consenso `≥ 2/4` (`n = 81` en `train`; excluye `reader_count == 1` para no entrenar con máscaras vacías) | Todos los positivos (`n = 110`, incluyendo `reader_count == 1` con `mask_soft = 0.25`) + todos los negativos `nonNodule` (`n = 107`, máscara objetivo `0`) |
-| **Target de segmentación** | Binario `mask_consensus` (`{0, 1}`) | Continuo `mask_soft ∈ [0.0, 1.0]` |
+| **Muestras de entrenamiento** | Positivos con consenso `≥ 2/4` (`n = 81` en `train`; excluye `reader_count == 1` para no entrenar con máscaras vacías) **+ todos los negativos `nonNodule`** (`n = 107`, máscara objetivo `0`) para comparación `AUC`/`F1` 100 % justa | Todos los positivos (`n = 110`, incluyendo `reader_count == 1` con `mask_soft = 0.25`) + todos los negativos `nonNodule` (`n = 107`, máscara objetivo `0`) |
+| **Target de segmentación** | Binario `mask_consensus` (`{0, 1}`, ceros en negativos) | Continuo `mask_soft ∈ [0.0, 1.0]` (ceros en negativos) |
 | **Cabeza auxiliar de clasificación** | Ninguna | `AdaptiveAvgPool3d(1)` + capa lineal desde el *bottleneck* (`nodule` vs. `nonNodule`) |
 | **Incertidumbre** | Determinista (sin MC Dropout) | `Dropout3d` en niveles profundos, activado en inferencia para **MC Dropout** (`T` pasadas estocásticas, p. ej. `T = 20`) |
-| **Función de pérdida** | `DiceLoss + BCEWithLogitsLoss` | `SoftDice` *(solo sobre muestras positivas)* + `BCEWithLogitsLoss` vóxel a vóxel *(todas las muestras)* + `lambda_cls * BCEWithLogitsLoss` *(clasificación)* |
+| **Función de pérdida** | `SoftDice` *(solo sobre positivos `≥ 2/4`)* + `BCEWithLogitsLoss` vóxel a vóxel *(todas las muestras: positivos + negativos)* | `SoftDice` *(solo sobre muestras positivas)* + `BCEWithLogitsLoss` vóxel a vóxel *(todas las muestras)* + `lambda_cls * BCEWithLogitsLoss` *(clasificación)* |
 
 ---
 
@@ -131,9 +131,18 @@ models/<exp_name>/
 
 ## 8. Resultados Verificados
 
-### Fase de especificación (SDD) completada
-- Contrato técnico del Hito 6 cerrado.
-- Dependencias verificadas en `lung-venv`: `torch 2.6.0+cu124` (`CUDA = True`, RTX 4060 `8.0 GB`), `scikit-learn 1.9.1`, `scipy 1.18.0`; `monai` pendiente de instalación (o decisión de PyTorch puro antes del Sub-hito 6.2).
+### Completado y verificado (Sub-hito 6.1)
+- **Decisiones de contrato y seguridad:** confirmado `.gitignore` ignorando `models/` y `*.pt`; cerradas la implementación en PyTorch `2.6.0+cu124` puro con `InstanceNorm3d` (sin `monai`) y la inclusión de negativos `nonNodule` también en el entrenamiento de `M1` para ablación `AUC`/`F1` 100 % justa.
+- **Configuración, Dataset y pruebas CPU (`configs/train.yaml`, `src/lung_nodule/dataset.py`, `tests/test_dataset.py`):**
+  - Implementadas `load_train_config`, `normalize_ct_hu`, `encode_anatomy_onehot` (`4` canales binarios `float32`), `apply_synchronized_3d_augmentation` (flips `Z/Y/X` + rotaciones `90°` axiales sincronizadas) y `LungNodulePatchDataset` (modos `m1` y `m2`, bloqueo estricto de `augment=True` en `val`/`test`).
+  - Verificadas **5 pruebas unitarias en CPU** (`test_dataset.py`).
+- **Verificación sobre los 50 pacientes reales (`data/processed/manifest.csv` + `splits.json`, `0` NaN/Inf, `0` errores):**
+  - **Modo `m1`** (`(1, 64, 64, 64)`, `float32` en `[0, 1]`): `train = 188` (`81` pos + `107` neg), `val = 41` (`21` pos + `20` neg), `test = 48` (`23` pos + `25` neg) — total `277`.
+  - **Modo `m2`** (`(5, 64, 64, 64)`, `float32` en `[0, 1]`): `train = 217` (`110` pos + `107` neg), `val = 48` (`28` pos + `20` neg), `test = 55` (`30` pos + `25` neg) — total `320`.
+- **Suite de verificación ejecutada en `lung-venv`:**
+  - `python -m mypy src tests`: `Success: no issues found in 17 source files` (exit `0`).
+  - `python -m ruff check src scripts tests`: `All checks passed!` (exit `0`).
+  - `python -m pytest -q`: **`41 passed`** (exit `0`).
 
 ### Pendiente de ejecución
-- Sub-hitos **6.1**, **6.2**, **6.3**, **6.4** y **6.5**.
+- Sub-hitos **6.2**, **6.3**, **6.4** y **6.5**.
