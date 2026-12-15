@@ -131,7 +131,7 @@ models/<exp_name>/
 
 ## 8. Resultados Verificados
 
-### Completado y verificado (Sub-hitos 6.1, 6.2 y 6.3)
+### Completado y verificado (Sub-hitos 6.1, 6.2, 6.3 y 6.4)
 - **Sub-hito 6.1 — Configuración, Dataset y pruebas CPU (`configs/train.yaml`, `src/lung_nodule/dataset.py`, `tests/test_dataset.py`):**
   - Confirmado `.gitignore` ignorando `models/` y `*.pt`; cerradas la implementación en PyTorch `2.6.0+cu124` puro con `InstanceNorm3d` (sin `monai`) y la inclusión de negativos `nonNodule` también en el entrenamiento de `M1` para ablación `AUC`/`F1` 100 % justa.
   - Verificadas **5 pruebas unitarias en CPU** (`test_dataset.py`) y los 50 pacientes reales (`M1`: `188/41/48` = `277`; `M2`: `217/48/55` = `320`; `0` NaN/Inf).
@@ -156,18 +156,35 @@ models/<exp_name>/
 | **Sólidos (`texture > 3`)** (Dice medio / med.) | `23` | `0.7938` / `0.8140` | `0.7516` / `0.7847` | `-0.0422` Dice |
 | **Subsólidos (`texture ≤ 3`, consenso `≥ 2/4`)** | `0` | `N/A` | `N/A` | Ambos subsólidos en `test` son `reader_count == 1` |
 | **Todos los positivos (`mask_soft ≥ 0.25`)** (Dice medio / med. / HD95) | `30` | `0.6818` / `0.7352` / `2.00 mm` | `0.6312` / `0.7201` / `2.00 mm` | `-0.0506` Dice |
-| **FP vs. todos los positivos (`n=30` vs. `25` nonNodule)** (`seg_p999`) | `55` | `AUC 0.5200` / `F1 0.6102` / `Spec 0.5600` | `AUC 0.5027` / `F1 0.4746` / `Spec 0.4000` | `-0.0173` AUC |
 | **FP vs. todos los positivos (`M2 cls_head` vs. `M1 seg_p999`)** | `55` | `AUC 0.5200` / `F1 0.6102` / `Spec 0.5600` | **`AUC 0.8653` / `F1 0.8000` / `Spec 0.8800`** | **`+0.3453` AUC / `+0.1898` F1 / `+32.0 pp` Spec** |
-| **FP vs. consenso `≥ 2/4` (`M2 cls_head` vs. `M1 seg_p999`)** | `48` | `AUC 0.5774` / `F1 0.6122` / `Spec 0.5600` | **`AUC 0.8609` / `F1 0.7907` / `Spec 0.8800`** | **`+0.2835` AUC / `+0.1785` F1 / `+32.0 pp` Spec** |
 
-  - **Lectura honesta del piloto (sin maquillar):**
-    - **Dónde ganó M2 con claridad:** reducción de falsos positivos `nonNodule` mediante la cabeza auxiliar del *bottleneck* (`AUC = 0.8653` vs. `0.5200` en M1; especificidad `88.0 %` vs. `56.0 %`, reduciendo falsos positivos de `11/25` a `3/25`).
-    - **Dónde ganó M1:** segmentación 3D binaria a umbral `0.5` en todos los estratos (`Dice = 0.7938` vs. `0.7516` global; `0.8137` vs. `0.7690` en yuxtavasculares). Esto es consistente con dos factores del piloto: (i) `M2` entrena contra `mask_soft` (incluyendo lesiones `reader_count == 1` con valor `0.25`) en lugar de máscaras binarias duras, lo cual desplaza sus probabilidades hacia el centro al aplicar umbral `0.5`; y (ii) `M2` optimiza 5 canales y doble objetivo con `Dropout3d(0.2)` sobre solo `34` pacientes en `train`.
-    - **Overfitting y limitaciones:** `M1` no mostró sobreajuste (`val_loss 0.2042 <= train_loss 0.2147`). `M2` mostró brecha moderada en pérdida total (`val_loss 0.7866` vs. `train_loss 0.6670`), aunque generalizó bien a `test` (`Dice 0.7516` > `val 0.7056`, `AUC 0.8653` > `val 0.7589`). Los `2` nódulos subsólidos de `test` (`LIDC-IDRI-0006/nodule_04` y `LIDC-IDRI-0026/nodule_02`, `texture = 1.0`) tienen `reader_count == 1`, dejando `n = 0` subsólidos en consenso `≥ 2/4` en este piloto de 50 pacientes.
+- **Sub-hito 6.4 — Calibración MC Dropout (`T=20`), Lung-RADS y estrés controlado `3 mm` / `5 mm` (`src/lung_nodule/uncertainty.py`, `scripts/eval_uncertainty_and_stress.py`, `tests/test_uncertainty.py`):**
+  - **Fase A — Diagnóstico de umbral en `val`:** barrido plano `[0.30..0.50]` (`0.7020–0.7056`, óptimo en `0.50`; en `test`: `0.7516` en `0.50` vs. `0.7537` en `0.40`). La caída de Dice de `M2` frente a `M1` **no** es un artefacto de umbral por `mask_soft`, sino pérdida real de segmentación en el piloto `N=50`.
+  - **Fase A — Incertidumbre clínica en `test` (`1 mm`, `T=20`):** `6/23` alertas Lung-RADS (`6/8/15 mm`) en consenso `≥ 2/4` (`9/30` en todos los positivos); correlación de Spearman `std_prob` vs. `(1 - Dice)` positiva pero no significativa por `n` reducido (`ROI rho = +0.2352, p = 0.280` en `n=23`; `rho = +0.2934, p = 0.116` en `n=30`).
+  - **Fase B — Comparativa completa `1 mm` vs. `3 mm` vs. `5 mm` sobre los `8` pacientes de `test` (TotalSegmentator re-ejecutado sobre cada grosor degradado, caché en `data/interim/stress_test/{3mm,5mm}/`, `0` fuga de `1 mm`):**
+
+| Condición (`test`) | Modelo | Cons. `≥ 2/4` (`n=23`) Dice med./mediana / HD95 / vacías | Todos pos. (`n=30`) Dice med./mediana / HD95 / vacías | FP `nonNodule` (`n=25`) AUC / F1 / Spec | Calibración **ROI activa** (cons. `≥ 2/4`) Brier / ECE |
+| :--- | :--- | :---: | :---: | :---: | :---: |
+| **`1 mm` (nativo)** | **M1** | `0.7938` / `0.8140` / `1.25 mm` / `0` | `0.6818` / `0.7352` / `2.00 mm` / `0` | `0.5200` / `0.6102` / `0.5600` | `0.1302` / `0.2269` |
+| **`1 mm` (nativo)** | **M2 (MC)** | `0.7456` / `0.7769` / `1.41 mm`* / `0` | `0.6312`* / `0.7201`* / `2.00 mm`* / `0` | **`0.8600` / `0.8000` / `0.8800`** | `0.1535` / `0.2473` |
+| **`3 mm` (estrés)** | **M1** | `0.6650` / `0.6952` / `2.00 mm` / `0` | `0.5818` / `0.6372` / `2.24 mm` / `0` | `0.5387` / `0.6032` / `0.4400` | `0.1859` / `0.2780` |
+| **`3 mm` (estrés)** | **M2 (MC)** | `0.6154` / `0.6969` / `2.24 mm` / `0` | `0.5276` / `0.6228` / `2.24 mm` / `2` | **`0.8267` / `0.7170` / `0.8400`** | `0.2087` / `0.2983` |
+| **`5 mm` (estrés)** | **M1** | `0.5874` / `0.6513` / `2.24 mm` / `2` | `0.5237` / `0.6064` / `3.00 mm` / `3` | `0.5320` / `0.5938` / `0.4000` | `0.1976` / `0.2810` |
+| **`5 mm` (estrés)** | **M2 (MC)** | `0.5556` / `0.6391` / `3.00 mm` / `2` | `0.4972` / `0.5938` / `3.00 mm` / `4` | **`0.8000` / `0.6400` / `0.8400`** | `0.2291` / `0.3059` |
+
+*\*Nota: en `1 mm`, la fila `Todos pos. (n=30)` y HD95 de `M2` provienen de la evaluación determinista (`eval_hito6_pilot_test.json`) con la misma definición `mask_soft ≥ 0.25`.*
+
+  - **Auditoría de monotonicidad de incertidumbre (`1 mm → 3 mm → 5 mm` en `M2_MC`):**
+    - `patch_std` (`all_pos`): `0.000123 → 0.000115 → 0.000176` (**NO monótona** en `3 mm`).
+    - `mean_roi_std` (`consenso ≥ 2/4`): `0.042186 → 0.039638 → 0.051271` (**NO monótona** en `3 mm`; `all_pos`: `0.047569 → 0.039475 → 0.051462`).
+    - **Ancho medio del IC 95 % del diámetro (`consenso ≥ 2/4`, `n=23`):** **`0.6505 mm → 0.7137 mm (+9.7 %) → 1.1959 mm (+83.8 %)`** (**SÍ es estrictamente monótona**). En `all_pos` (`n=30`) cae levemente en `3 mm` (`0.8063 → 0.7930 → 1.2449 mm`) y las alertas Lung-RADS pasan de `9/30 → 6/30 → 8/30` (`6/23 → 5/23 → 6/23` en consenso).
+    - **Diagnóstico causal:** (1) los CT nativos de LIDC-IDRI ya suelen tener cortes de `1.25–2.5 mm`, por lo que el suavizado anti-aliasing de `3 mm` (`sigma_z = 1.5 mm`) atenúa ruido cuántico de alta frecuencia y reduce la varianza vóxel a vóxel sin colapsar aún la lesión; a `5 mm` el efecto de volumen parcial sí dispara tanto `roi_std` como `patch_std`; (2) en `3 mm`, `2/30` lesiones de `reader_count == 1` colapsan a `0` vóxeles predichos (`n_empty_preds = 2`), generando `std = 0` e `IC 95 % = [0, 0]` (subconfianza colapsada a fondo).
+  - **Implicaciones científicas cerradas para el siguiente paso:**
+    - La cabeza auxiliar de `M2` demuestra alta resiliencia ante degradación de cortes (**`AUC = 0.8000` y `Spec = 0.8400` incluso en `5 mm`**), pero para aislar cuánto aporta la cabeza de clasificación frente a los 4 canales anatómicos se requerirá una ablación adicional **`M1_cls`** (1 canal CT + cabeza de clasificación) junto con el escalado a `200–300+` pacientes en la nube.
 - **Suite de verificación ejecutada en `lung-venv`:**
-  - `python -m mypy src tests`: `Success: no issues found in 20 source files` (exit `0`).
+  - `python -m mypy src tests`: `Success: no issues found in 22 source files` (exit `0`).
   - `python -m ruff check src scripts tests`: `All checks passed!` (exit `0`).
-  - `python -m pytest -q`: **`49 passed in 5.71s`** (exit `0`).
+  - `python -m pytest -q`: **`52 passed in 5.57s`** (exit `0`).
 
 ### Pendiente de ejecución
-- Sub-hitos **6.4** (calibración MC Dropout + estrés `3 mm`/`5 mm`) y **6.5** (validación externa *zero-shot* en LNDb y preparación para escalado en Modal Labs).
+- Sub-hito **6.5** (validación externa *zero-shot* en LNDb, ablación `M1_cls` y empaquetado para escalado a `200–300+` pacientes en Modal Labs).
