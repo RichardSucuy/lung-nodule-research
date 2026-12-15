@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 
 from lung_nodule.metrics import (
+    calibrate_threshold_for_sensitivity,
     compute_classification_metrics,
     compute_dice_3d,
     compute_hd95_mm,
@@ -15,6 +16,7 @@ from lung_nodule.metrics import (
     dice_3d,
     equivalent_spherical_diameter_mm,
     iou_3d,
+    keep_central_connected_component,
     mask_equivalent_diameter_mm,
     physical_volume_mm3,
 )
@@ -101,3 +103,34 @@ def test_classification_metrics_and_seg_score() -> None:
     prob_map = np.zeros((16, 16, 16), dtype=np.float32)
     prob_map[0, 0, :10] = 0.85
     assert compute_segmentation_cls_score(prob_map, mode="p999") == pytest.approx(0.85, abs=1e-4)
+
+
+def test_keep_central_connected_component_and_sensitivity_calibration() -> None:
+    """Elimina islas lejanas conservando el nódulo central y calibra umbral sens >= 0.90."""
+    pred = np.zeros((64, 64, 64), dtype=np.uint8)
+    # Nódulo central en torno a (32, 32, 32)
+    pred[28:36, 28:36, 28:36] = 1
+    # Isla flotante lejana en esquina (2..6)
+    pred[2:6, 2:6, 2:6] = 1
+
+    cleaned = keep_central_connected_component(pred, min_voxels=1)
+    assert cleaned.dtype == np.uint8
+    assert int(np.count_nonzero(cleaned)) == 8 * 8 * 8
+    assert int(np.count_nonzero(cleaned[2:6, 2:6, 2:6])) == 0
+    assert int(np.count_nonzero(cleaned[28:36, 28:36, 28:36])) == 8 * 8 * 8
+
+    # Máscara vacía permanece vacía
+    empty = np.zeros((64, 64, 64), dtype=np.uint8)
+    assert int(np.count_nonzero(keep_central_connected_component(empty))) == 0
+
+    # Calibración de umbral: 10 positivos, 9 >= 0.35 -> umbral más alto para sens >= 0.90 es 0.35
+    y_true = [1] * 10 + [0] * 5
+    y_score = [
+        0.95, 0.90, 0.85, 0.80, 0.70, 0.60, 0.50, 0.40, 0.35, 0.10,
+        0.30, 0.20, 0.15, 0.05, 0.02,
+    ]
+    thr = calibrate_threshold_for_sensitivity(y_true, y_score, min_sensitivity=0.90)
+    assert thr == pytest.approx(0.35)
+    metrics = compute_classification_metrics(y_true, y_score, threshold=thr)
+    assert metrics["sensitivity"] == pytest.approx(0.90)
+    assert metrics["specificity"] == pytest.approx(1.0)

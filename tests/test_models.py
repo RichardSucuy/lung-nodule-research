@@ -145,3 +145,44 @@ def test_m1_cls_shapes_and_finite_loss() -> None:
     loss.total.backward()
     assert model.enc1.conv1.weight.grad is not None
     assert float(model.enc1.conv1.weight.grad.abs().sum().item()) > 0.0
+
+
+def test_m2_late_shapes_gradients_and_seg_isolation() -> None:
+    """Verifica m2_late: 5 canales, aislamiento de seg_logits frente a anatomía y gradientes."""
+    model = LungNoduleUNet3D(mode="m2_late", channels=TINY_CHANNELS, dropout_p=0.0)
+    assert model.in_channels == 5
+    assert model.anatomy_branch is not None
+
+    x_a = torch.randn(2, 5, 32, 32, 32)
+    x_b = x_a.clone()
+    x_b[:, 1:] = torch.randn_like(x_b[:, 1:])  # Cambiar solo canales anatómicos
+
+    model.eval()
+    with torch.no_grad():
+        out_a = model(x_a)
+        out_b = model(x_b)
+    # La segmentación de m2_late NO depende de los canales anatómicos (fusión tardía pura)
+    assert torch.allclose(out_a.seg_logits, out_b.seg_logits, atol=1e-6)
+    assert out_a.cls_logits is not None and out_b.cls_logits is not None
+    assert not torch.allclose(out_a.cls_logits, out_b.cls_logits)
+
+    model.train()
+    mask = torch.zeros(2, 1, 32, 32, 32)
+    mask[0, 0, 10:20, 10:20, 10:20] = 0.75
+    labels = torch.tensor([1.0, 0.0], dtype=torch.float32)
+
+    out = model(x_a)
+    assert out.seg_logits.shape == (2, 1, 32, 32, 32)
+    assert out.cls_logits is not None
+    assert out.cls_logits.shape == (2,)
+
+    loss = compute_m2_loss(out.seg_logits, out.cls_logits, mask, labels, lambda_cls=0.5)
+    assert torch.isfinite(loss.total)
+    loss.total.backward()
+
+    assert model.enc1.conv1.weight.grad is not None
+    assert float(model.enc1.conv1.weight.grad.abs().sum().item()) > 0.0
+    first_anat_conv = model.anatomy_branch[0]
+    assert isinstance(first_anat_conv, nn.Conv3d)
+    assert first_anat_conv.weight.grad is not None
+    assert float(first_anat_conv.weight.grad.abs().sum().item()) > 0.0

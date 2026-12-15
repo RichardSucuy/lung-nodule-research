@@ -198,10 +198,33 @@ models/<exp_name>/
     - **Veredicto honesto de la ablación `M1_cls` vs. `M2`:**
       - **Dónde sumó claramente la anatomía de 4 clases:** sobre el control exacto `M1_cls` (misma `cls_head`, mismas muestras y `mask_soft`), los 4 canales anatómicos aportan **`+0.120` ROC-AUC en `1 mm`**, **`+0.099` en `3 mm`** y **`+0.079` en `5 mm`**, con **`+20` a `+24 pp` de especificidad** (`0.84–0.88` vs. `0.64`, recortando falsos positivos de `9/25` a `3–4/25`), además de mejor ECE en ROI activa y una respuesta de incertidumbre (IC 95 % de diámetro) mucho más sensible a la degradación (`+83.8 %` en `M2` vs. `+16.8 %` en `M1_cls` de `1 → 5 mm`).
       - **Dónde restó la anatomía en el piloto `N=50`:** en segmentación (`Dice` `-0.017` a `-0.027` respecto a `M1_cls` en `1/3/5 mm`) y en sensibilidad de clasificación en `5 mm` (`0.533` vs. `0.667`, dejando `F1` de `0.640` vs. `0.678`). Esto indica que fusionar 4 canales anatómicos desde la capa inicial de entrada con solo `34` pacientes en `train` penaliza ligeramente la segmentación y requiere escalar al cohorte completo (`200–300+` pacientes) o evaluar fusión tardía en el *bottleneck*.
+  - **Sub-hito 6.4c — Fusión tardía (`M2_late`), filtro simétrico de componente conexa y calibración `val` a sensibilidad `≥ 90 %` (`scripts/eval_4way_ablation.py`, `models/eval_hito6_4way_ablation.json`):**
+    - Entrenado `m2_late_pilot` en RTX 4060 (`3,222,698` params, `+2.2 %` vs. `M1`, mejor época `41/60`, `val_dice=0.7635`, `val_auc=0.7054`, `460.2 s`, `0.965 GB` VRAM): U-Net de segmentación usa exclusivamente CT (1 canal) y rama anatómica ligera 3D (4 canales → `8³`) se concatena únicamente en `cls_head`.
+    - **Comparativa simétrica de 4 vías (`test`, `8` pacientes, `T=20` MC Dropout, umbral calibrado en `val` sin mirar `test`):**
+
+| Grosor | Modelo | Dice cons. `≥ 2/4` (`raw → cc`) | HD95 med. (`raw → cc`) | ROC-AUC | Calibrado `val` (`Sens ≥ 90 %`): `thr` → Test `Sens` / `Spec` (`FP/25`) | ROI activa Brier / ECE | IC 95 % ancho (`n=23`) |
+| :---: | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| **`1 mm`** | **M1** | `0.7938 → 0.7969` | `1.25 → 1.25 mm` | `0.5200` | `0.0007` → `0.900` / `0.000` (`25/25`) | **`0.1302` / `0.2269`** | `N/A` |
+| **`1 mm`** | **M1_cls** | `0.7710 → 0.7729` | `1.41 → 1.41 mm` | `0.7400` | `0.3065` → `0.867` / **`0.440`** (`14/25`) | `0.1548` / `0.2583` | `0.5025 mm` |
+| **`1 mm`** | **M2_early** | `0.7456 → 0.7517` | `1.41 → 1.41 mm` | **`0.8600`** | `0.1942` → **`0.967`** / `0.320` (`17/25`) | `0.1535` / `0.2473` | `0.6506 mm` |
+| **`1 mm`** | **M2_late** | `0.7757 → 0.7807` | `1.41 → 1.37 mm` | `0.7600` | `0.2244` → `0.933` / `0.240` (`19/25`) | `0.1533` / `0.2543` | `0.4629 mm` |
+| **`3 mm`** | **M1** | `0.6650 → 0.6650` | `2.00 → 2.00 mm` | `0.5387` | `0.0007` → `0.900` / `0.000` (`25/25`) | **`0.1859` / `0.2780`** | `N/A` |
+| **`3 mm`** | **M1_cls** | `0.6423 → 0.6423` | `2.00 → 2.00 mm` | `0.7280` | `0.3065` → `0.867` / **`0.440`** (`14/25`) | `0.2063` / `0.2994` | `0.5410 mm` |
+| **`3 mm`** | **M2_early** | `0.6154 → 0.6154` | `2.24 → 2.24 mm` | **`0.8267`** | `0.1942` → **`0.933`** / `0.280` (`18/25`) | `0.2087` / `0.2983` | `0.7137 mm` |
+| **`3 mm`** | **M2_late** | `0.6526 → 0.6528` | `2.00 → 2.00 mm` | `0.7560` | `0.2244` → `0.900` / `0.360` (`16/25`) | `0.2035` / `0.2973` | `0.5079 mm` |
+| **`5 mm`** | **M1** | `0.5874 → 0.5875` | `2.24 → 2.24 mm` | `0.5320` | `0.0007` → `0.867` / `0.000` (`25/25`) | **`0.1976` / `0.2810`** | `N/A` |
+| **`5 mm`** | **M1_cls** | `0.5727 → 0.5727` | `2.83 → 2.83 mm` | `0.7213` | `0.3065` → `0.867` / **`0.480`** (`13/25`) | `0.2282` / `0.3171` | `0.5236 mm` |
+| **`5 mm`** | **M2_early** | `0.5558 → 0.5580` | `3.00 → 2.83 mm` | **`0.7920`** | `0.1942` → **`0.933`** / `0.400` (`15/25`) | `0.2298` / `0.3086` | `1.1096 mm` |
+| **`5 mm`** | **M2_late** | `0.5859 → 0.5861` | `2.24 → 2.24 mm` | `0.7173` | `0.2244` → `0.900` / `0.400` (`15/25`) | `0.2218` / `0.3118` | `0.5537 mm` |
+
+    - **Veredicto honesto del Sub-hito 6.4c:**
+      - **`M2_late` recupera casi toda la segmentación** (`+0.030` a `+0.037` Dice sobre `M2_early` en `1/3/5 mm`, prácticamente empatando con `M1` en `5 mm`: `0.5861` vs. `0.5875`), **pero pierde la ventaja de clasificación de la fusión temprana** (`AUC 0.760/0.756/0.717` vs. `M2_early 0.860/0.827/0.792`), demostrando que la discriminación de *mimics* vasculares requiere interacción espacial CT–anatomía en alta resolución y no solo concatenación tardía en `8³`.
+      - El filtro simétrico `keep_central_connected_component` produce mejoras pequeñas y limpias (`+0.002` a `+0.006` Dice en `1 mm`, reducción de HD95 en `M2_late` `1 mm` y `M2_early` `5 mm`) sin degradar ningún caso.
+      - Bajo umbral calibrado en `val` (`Sens ≥ 90 %`), `M1` colapsa a `Spec = 0.000` (`25/25` FP), mientras `M2_early` sostiene sensibilidad `93.3–96.7 %` en `test`; no obstante, calibrar el percentil 10 sobre solo `28` positivos en `val` penaliza la especificidad (`0.28–0.40` vs. `0.84–0.88` a umbral `0.5`), confirmando la necesidad de escalar a `200–300+` pacientes.
 - **Suite de verificación ejecutada en `lung-venv`:**
   - `python -m mypy src tests`: `Success: no issues found in 22 source files` (exit `0`).
   - `python -m ruff check src scripts tests`: `All checks passed!` (exit `0`).
-  - `python -m pytest -q`: **`53 passed in 51.49s`** (exit `0`).
+  - `python -m pytest -q`: **`55 passed in 4.85s`** (exit `0`).
 
 ### Pendiente de ejecución
 - Sub-hito **6.5** (validación externa *zero-shot* en LNDb y empaquetado para escalado a `200–300+` pacientes en Modal Labs).

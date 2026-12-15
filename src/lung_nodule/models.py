@@ -8,7 +8,7 @@ from typing import Literal
 import torch
 import torch.nn as nn
 
-ModelMode = Literal["m1", "m1_cls", "m2"]
+ModelMode = Literal["m1", "m1_cls", "m2", "m2_late"]
 DEFAULT_CHANNELS: tuple[int, int, int, int] = (24, 48, 96, 192)
 
 
@@ -55,7 +55,10 @@ class LungNoduleUNet3D(nn.Module):
     """3D U-Net en PyTorch puro con InstanceNorm3d y soporte MC Dropout / cabeza auxiliar.
 
     - `mode="m1"`: `in_channels=1` (CT), `cls_logits=None`.
-    - `mode="m2"`: `in_channels=5` (CT + 4 canales anatómicos one-hot), `cls_logits=(B,)`.
+    - `mode="m1_cls"`: `in_channels=1` (CT), `cls_logits=(B,)`.
+    - `mode="m2"`: `in_channels=5` (CT + 4 canales anatómicos), `cls_logits=(B,)` (fusión temprana).
+    - `mode="m2_late"`: `in_channels=5`; U-Net de segmentación usa solo CT (1 canal) y rama
+      anatómica ligera 3D (4 canales) se concatena al bottleneck únicamente para `cls_head`.
     """
 
     def __init__(
@@ -65,8 +68,8 @@ class LungNoduleUNet3D(nn.Module):
         dropout_p: float = 0.2,
     ) -> None:
         super().__init__()
-        if mode not in ("m1", "m1_cls", "m2"):
-            raise ValueError(f"mode inválido: '{mode}'. Use 'm1', 'm1_cls' o 'm2'.")
+        if mode not in ("m1", "m1_cls", "m2", "m2_late"):
+            raise ValueError(f"mode inválido: '{mode}'. Use 'm1', 'm1_cls', 'm2' o 'm2_late'.")
         if len(channels) != 4 or any(c <= 0 for c in channels):
             raise ValueError(f"channels debe tener 4 enteros positivos, recibido: {channels}")
         if not (0.0 <= dropout_p < 1.0):
@@ -74,6 +77,7 @@ class LungNoduleUNet3D(nn.Module):
 
         self.mode: ModelMode = mode
         self.in_channels = 1 if mode in ("m1", "m1_cls") else 5
+        unet_in_channels = 1 if mode in ("m1", "m1_cls", "m2_late") else 5
         self.channels = channels
         self.dropout_p = float(dropout_p)
 
@@ -82,7 +86,7 @@ class LungNoduleUNet3D(nn.Module):
         enc_drop = self.dropout_p * 0.5
         deep_drop = self.dropout_p
 
-        self.enc1 = ConvBlock3D(self.in_channels, c1, dropout_p=0.0)
+        self.enc1 = ConvBlock3D(unet_in_channels, c1, dropout_p=0.0)
         self.pool1 = nn.MaxPool3d(kernel_size=2, stride=2)
 
         self.enc2 = ConvBlock3D(c1, c2, dropout_p=enc_drop)
@@ -104,13 +108,34 @@ class LungNoduleUNet3D(nn.Module):
 
         self.seg_head = nn.Conv3d(c1, 1, kernel_size=1)
 
+        self.anatomy_branch: nn.Sequential | None
+        anat_out_channels = 0
+        if mode == "m2_late":
+            anat_out_channels = 64
+            self.anatomy_branch = nn.Sequential(
+                nn.Conv3d(4, 16, kernel_size=3, stride=2, padding=1, bias=False),
+                nn.InstanceNorm3d(16, affine=True),
+                nn.LeakyReLU(negative_slope=0.01, inplace=True),
+                nn.Conv3d(16, 32, kernel_size=3, stride=2, padding=1, bias=False),
+                nn.InstanceNorm3d(32, affine=True),
+                nn.LeakyReLU(negative_slope=0.01, inplace=True),
+                nn.Dropout3d(p=enc_drop) if enc_drop > 0.0 else nn.Identity(),
+                nn.Conv3d(32, anat_out_channels, kernel_size=3, stride=2, padding=1, bias=False),
+                nn.InstanceNorm3d(anat_out_channels, affine=True),
+                nn.LeakyReLU(negative_slope=0.01, inplace=True),
+                nn.Dropout3d(p=deep_drop) if deep_drop > 0.0 else nn.Identity(),
+            )
+        else:
+            self.anatomy_branch = None
+
         self.cls_head: nn.Sequential | None
-        if mode in ("m1_cls", "m2"):
+        if mode in ("m1_cls", "m2", "m2_late"):
+            cls_in_channels = c4 + anat_out_channels
             self.cls_head = nn.Sequential(
                 nn.AdaptiveAvgPool3d(1),
                 nn.Flatten(start_dim=1),
                 nn.Dropout(p=deep_drop) if deep_drop > 0.0 else nn.Identity(),
-                nn.Linear(c4, 1),
+                nn.Linear(cls_in_channels, 1),
             )
         else:
             self.cls_head = None
@@ -122,7 +147,8 @@ class LungNoduleUNet3D(nn.Module):
                 f"recibido shape={tuple(x.shape)}."
             )
 
-        e1 = self.enc1(x)
+        unet_x = x[:, :1] if self.mode == "m2_late" else x
+        e1 = self.enc1(unet_x)
         e2 = self.enc2(self.pool1(e1))
         e3 = self.enc3(self.pool2(e2))
         b = self.bottleneck(self.pool3(e3))
@@ -132,7 +158,15 @@ class LungNoduleUNet3D(nn.Module):
         d1 = self.dec1(torch.cat([self.up1(d2), e1], dim=1))
 
         seg_logits = self.seg_head(d1)
-        cls_logits = self.cls_head(b).squeeze(-1) if self.cls_head is not None else None
+        if self.cls_head is not None:
+            if self.anatomy_branch is not None:
+                anat_feat = self.anatomy_branch(x[:, 1:])
+                cls_in = torch.cat([b, anat_feat], dim=1)
+            else:
+                cls_in = b
+            cls_logits: torch.Tensor | None = self.cls_head(cls_in).squeeze(-1)
+        else:
+            cls_logits = None
         return UNet3DOutput(seg_logits=seg_logits, cls_logits=cls_logits)
 
 

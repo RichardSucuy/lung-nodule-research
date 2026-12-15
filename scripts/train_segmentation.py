@@ -98,7 +98,7 @@ def _evaluate_val(
                     dice_scores.append(compute_dice_3d(pred_bin, target_bin))
 
                 y_true.append(is_pos)
-                if mode in ("m1_cls", "m2") and cls_probs is not None:
+                if mode in ("m1_cls", "m2", "m2_late") and cls_probs is not None:
                     y_score.append(float(cls_probs[i]))
                 else:
                     y_score.append(
@@ -143,7 +143,7 @@ def _save_resolved_config(
 def build_arg_parser() -> argparse.ArgumentParser:
     root = Path(__file__).resolve().parent.parent
     parser = argparse.ArgumentParser(description="Entrenamiento reproducible de M1 y M2 (Hito 6).")
-    parser.add_argument("--mode", choices=["m1", "m1_cls", "m2"], required=True)
+    parser.add_argument("--mode", choices=["m1", "m1_cls", "m2", "m2_late"], required=True)
     parser.add_argument("--config", type=Path, default=root / "configs" / "train.yaml")
     parser.add_argument("--exp-name", type=str, required=True)
     parser.add_argument("--epochs", type=int, default=None)

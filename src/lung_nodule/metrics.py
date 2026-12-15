@@ -8,7 +8,13 @@ from typing import Any
 
 import numpy as np
 from numpy.typing import NDArray
-from scipy.ndimage import binary_erosion, distance_transform_edt, generate_binary_structure
+from scipy.ndimage import (
+    binary_erosion,
+    center_of_mass,
+    distance_transform_edt,
+    generate_binary_structure,
+)
+from scipy.ndimage import label as ndimage_label
 from sklearn.metrics import f1_score, roc_auc_score
 
 Spacing3D = tuple[float, float, float]
@@ -181,3 +187,68 @@ def compute_segmentation_cls_score(prob_map: NDArray[Any], mode: str = "p999") -
     else:
         raise ValueError(f"cls_score mode no soportado: '{mode}'. Use 'p999', 'p995' o 'max'.")
     return float(np.clip(score, 0.0, 1.0))
+
+
+def keep_central_connected_component(
+    pred_binary: NDArray[Any],
+    min_voxels: int = 1,
+) -> NDArray[np.uint8]:
+    """Conserva únicamente la componente conexa 3D (26-conectividad) más cercana al centro."""
+    if pred_binary.ndim != 3:
+        raise ValueError(f"pred_binary debe ser 3D (Z, Y, X), recibido shape: {pred_binary.shape}")
+    if min_voxels < 1:
+        raise ValueError(f"min_voxels debe ser >= 1, recibido: {min_voxels}")
+
+    mask_bool = pred_binary > 0
+    if not np.any(mask_bool):
+        return np.zeros(pred_binary.shape, dtype=np.uint8)
+
+    struct26 = np.ones((3, 3, 3), dtype=np.int32)
+    labeled, n_comp = ndimage_label(mask_bool, structure=struct26)
+    if n_comp == 0:
+        return np.zeros(pred_binary.shape, dtype=np.uint8)
+
+    counts = np.bincount(labeled.ravel())
+    valid_labels = [lbl for lbl in range(1, n_comp + 1) if int(counts[lbl]) >= min_voxels]
+    if not valid_labels:
+        return np.zeros(pred_binary.shape, dtype=np.uint8)
+    if len(valid_labels) == 1:
+        return np.asarray((labeled == valid_labels[0]).astype(np.uint8), dtype=np.uint8)
+
+    center = np.array([s / 2.0 for s in pred_binary.shape], dtype=np.float64)
+    centroids = center_of_mass(mask_bool, labels=labeled, index=valid_labels)
+    best_label = valid_labels[0]
+    best_dist = float("inf")
+    for lbl, centroid in zip(valid_labels, centroids, strict=True):
+        dist = float(np.linalg.norm(np.asarray(centroid, dtype=np.float64) - center))
+        if dist < best_dist:
+            best_dist = dist
+            best_label = lbl
+
+    return np.asarray((labeled == best_label).astype(np.uint8), dtype=np.uint8)
+
+
+def calibrate_threshold_for_sensitivity(
+    y_true: Sequence[int | float] | NDArray[Any],
+    y_score: Sequence[float] | NDArray[Any],
+    min_sensitivity: float = 0.90,
+) -> float:
+    """Devuelve sobre `val` el umbral más alto que logra sensibilidad >= `min_sensitivity`."""
+    yt = np.asarray(y_true, dtype=np.int32)
+    ys = np.asarray(y_score, dtype=np.float64)
+    if yt.shape != ys.shape or yt.ndim != 1:
+        raise ValueError(f"y_true y y_score deben ser 1D con igual shape: {yt.shape} vs {ys.shape}")
+    if not (0.0 < min_sensitivity <= 1.0):
+        raise ValueError(f"min_sensitivity debe estar en (0, 1], recibido: {min_sensitivity}")
+
+    pos_scores = ys[yt == 1]
+    if pos_scores.size == 0:
+        raise ValueError("y_true no contiene muestras positivas para calibrar sensibilidad.")
+
+    candidates = np.unique(ys)[::-1]  # Descendente: elegir el umbral más alto válido
+    for thr in candidates:
+        sens = float(np.mean(pos_scores >= thr))
+        if sens >= float(min_sensitivity) - 1e-12:
+            return float(np.clip(thr, 0.0, 1.0))
+
+    return 0.0
