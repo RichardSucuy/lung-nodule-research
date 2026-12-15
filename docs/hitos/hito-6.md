@@ -179,12 +179,29 @@ models/<exp_name>/
     - `mean_roi_std` (`consenso ≥ 2/4`): `0.042186 → 0.039638 → 0.051271` (**NO monótona** en `3 mm`; `all_pos`: `0.047569 → 0.039475 → 0.051462`).
     - **Ancho medio del IC 95 % del diámetro (`consenso ≥ 2/4`, `n=23`):** **`0.6505 mm → 0.7137 mm (+9.7 %) → 1.1959 mm (+83.8 %)`** (**SÍ es estrictamente monótona**). En `all_pos` (`n=30`) cae levemente en `3 mm` (`0.8063 → 0.7930 → 1.2449 mm`) y las alertas Lung-RADS pasan de `9/30 → 6/30 → 8/30` (`6/23 → 5/23 → 6/23` en consenso).
     - **Diagnóstico causal:** (1) los CT nativos de LIDC-IDRI ya suelen tener cortes de `1.25–2.5 mm`, por lo que el suavizado anti-aliasing de `3 mm` (`sigma_z = 1.5 mm`) atenúa ruido cuántico de alta frecuencia y reduce la varianza vóxel a vóxel sin colapsar aún la lesión; a `5 mm` el efecto de volumen parcial sí dispara tanto `roi_std` como `patch_std`; (2) en `3 mm`, `2/30` lesiones de `reader_count == 1` colapsan a `0` vóxeles predichos (`n_empty_preds = 2`), generando `std = 0` e `IC 95 % = [0, 0]` (subconfianza colapsada a fondo).
-  - **Implicaciones científicas cerradas para el siguiente paso:**
-    - La cabeza auxiliar de `M2` demuestra alta resiliencia ante degradación de cortes (**`AUC = 0.8000` y `Spec = 0.8400` incluso en `5 mm`**), pero para aislar cuánto aporta la cabeza de clasificación frente a los 4 canales anatómicos se requerirá una ablación adicional **`M1_cls`** (1 canal CT + cabeza de clasificación) junto con el escalado a `200–300+` pacientes en la nube.
+  - **Sub-hito 6.4b — Control de ablación `M1_cls` (`1` canal CT + `cls_head` + `mask_soft`, `seed=42`, sin canales anatómicos):**
+    - Entrenado `m1_cls_pilot` en RTX 4060 (`3,151,562` params, mejor época `46/60`, `val_dice=0.7591`, `val_auc=0.7804`, `399.5 s`, `0.950 GB` VRAM) y evaluado sobre `1 mm`, `3 mm` y `5 mm` reutilizando las mismas cachés anatómicas (`models/eval_hito6_m1_cls_{uncertainty,stress}.json`).
+    - **Comparativa causal `M1` vs. `M1_cls` vs. `M2` (`test`, `8` pacientes, `T=20` MC Dropout):**
+
+| Grosor | Modelo | Dice cons. `≥ 2/4` (`n=23`) | HD95 med. (`n=23`) | `n_empty` (`n=30`) | FP `nonNodule` (`n=25`): AUC / F1 / Spec | ROI activa Brier / ECE (`n=23`) | Ancho IC 95 % diám. (`n=23`) |
+| :---: | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| **`1 mm`** | **M1** (`1c`, sin `cls`) | **`0.7938`** | **`1.25 mm`** | `0` | `0.5200` / `0.6102` / `0.5600` (`11` FP) | **`0.1302`** / **`0.2269`** | `N/A` |
+| **`1 mm`** | **M1_cls** (`1c + cls`) | `0.7710` | `1.41 mm` | `0` | `0.7400` / `0.7213` / `0.6400` (`9` FP) | `0.1548` / `0.2583` | `0.5025 mm` |
+| **`1 mm`** | **M2** (`5c + cls`) | `0.7456` | `1.41 mm` | `0` | **`0.8600` / `0.8000` / `0.8800` (`3` FP)** | `0.1535` / `0.2473` | `0.6505 mm` |
+| **`3 mm`** | **M1** (`1c`, sin `cls`) | **`0.6650`** | **`2.00 mm`** | **`0`** | `0.5387` / `0.6032` / `0.4400` (`14` FP) | **`0.1859`** / **`0.2780`** | `N/A` |
+| **`3 mm`** | **M1_cls** (`1c + cls`) | `0.6423` | **`2.00 mm`** | `2` | `0.7280` / **`0.7213`** / `0.6400` (`9` FP) | `0.2063` / `0.2994` | `0.5410 mm` |
+| **`3 mm`** | **M2** (`5c + cls`) | `0.6154` | `2.24 mm` | `2` | **`0.8267`** / `0.7170` / **`0.8400` (`4` FP)** | `0.2087` / `0.2983` | `0.7137 mm` |
+| **`5 mm`** | **M1** (`1c`, sin `cls`) | **`0.5874`** | **`2.24 mm`** | **`3`** | `0.5320` / `0.5938` / `0.4000` (`15` FP) | **`0.1976`** / **`0.2810`** | `N/A` |
+| **`5 mm`** | **M1_cls** (`1c + cls`) | `0.5725` | `2.83 mm` | `4` | `0.7213` / **`0.6780`** / `0.6400` (`9` FP) | `0.2283` / `0.3167` | `0.5869 mm` |
+| **`5 mm`** | **M2** (`5c + cls`) | `0.5556` | `3.00 mm` | `4` | **`0.8000`** / `0.6400` / **`0.8400` (`4` FP)** | `0.2291` / `0.3059` | `1.1959 mm` |
+
+    - **Veredicto honesto de la ablación `M1_cls` vs. `M2`:**
+      - **Dónde sumó claramente la anatomía de 4 clases:** sobre el control exacto `M1_cls` (misma `cls_head`, mismas muestras y `mask_soft`), los 4 canales anatómicos aportan **`+0.120` ROC-AUC en `1 mm`**, **`+0.099` en `3 mm`** y **`+0.079` en `5 mm`**, con **`+20` a `+24 pp` de especificidad** (`0.84–0.88` vs. `0.64`, recortando falsos positivos de `9/25` a `3–4/25`), además de mejor ECE en ROI activa y una respuesta de incertidumbre (IC 95 % de diámetro) mucho más sensible a la degradación (`+83.8 %` en `M2` vs. `+16.8 %` en `M1_cls` de `1 → 5 mm`).
+      - **Dónde restó la anatomía en el piloto `N=50`:** en segmentación (`Dice` `-0.017` a `-0.027` respecto a `M1_cls` en `1/3/5 mm`) y en sensibilidad de clasificación en `5 mm` (`0.533` vs. `0.667`, dejando `F1` de `0.640` vs. `0.678`). Esto indica que fusionar 4 canales anatómicos desde la capa inicial de entrada con solo `34` pacientes en `train` penaliza ligeramente la segmentación y requiere escalar al cohorte completo (`200–300+` pacientes) o evaluar fusión tardía en el *bottleneck*.
 - **Suite de verificación ejecutada en `lung-venv`:**
   - `python -m mypy src tests`: `Success: no issues found in 22 source files` (exit `0`).
   - `python -m ruff check src scripts tests`: `All checks passed!` (exit `0`).
-  - `python -m pytest -q`: **`52 passed in 5.57s`** (exit `0`).
+  - `python -m pytest -q`: **`53 passed in 51.49s`** (exit `0`).
 
 ### Pendiente de ejecución
-- Sub-hito **6.5** (validación externa *zero-shot* en LNDb, ablación `M1_cls` y empaquetado para escalado a `200–300+` pacientes en Modal Labs).
+- Sub-hito **6.5** (validación externa *zero-shot* en LNDb y empaquetado para escalado a `200–300+` pacientes en Modal Labs).

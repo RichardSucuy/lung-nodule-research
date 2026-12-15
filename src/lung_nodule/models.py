@@ -8,7 +8,7 @@ from typing import Literal
 import torch
 import torch.nn as nn
 
-ModelMode = Literal["m1", "m2"]
+ModelMode = Literal["m1", "m1_cls", "m2"]
 DEFAULT_CHANNELS: tuple[int, int, int, int] = (24, 48, 96, 192)
 
 
@@ -65,15 +65,15 @@ class LungNoduleUNet3D(nn.Module):
         dropout_p: float = 0.2,
     ) -> None:
         super().__init__()
-        if mode not in ("m1", "m2"):
-            raise ValueError(f"mode inválido: '{mode}'. Use 'm1' o 'm2'.")
+        if mode not in ("m1", "m1_cls", "m2"):
+            raise ValueError(f"mode inválido: '{mode}'. Use 'm1', 'm1_cls' o 'm2'.")
         if len(channels) != 4 or any(c <= 0 for c in channels):
             raise ValueError(f"channels debe tener 4 enteros positivos, recibido: {channels}")
         if not (0.0 <= dropout_p < 1.0):
             raise ValueError(f"dropout_p debe estar en [0.0, 1.0), recibido: {dropout_p}")
 
         self.mode: ModelMode = mode
-        self.in_channels = 1 if mode == "m1" else 5
+        self.in_channels = 1 if mode in ("m1", "m1_cls") else 5
         self.channels = channels
         self.dropout_p = float(dropout_p)
 
@@ -105,7 +105,7 @@ class LungNoduleUNet3D(nn.Module):
         self.seg_head = nn.Conv3d(c1, 1, kernel_size=1)
 
         self.cls_head: nn.Sequential | None
-        if mode == "m2":
+        if mode in ("m1_cls", "m2"):
             self.cls_head = nn.Sequential(
                 nn.AdaptiveAvgPool3d(1),
                 nn.Flatten(start_dim=1),

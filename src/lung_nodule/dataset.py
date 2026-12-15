@@ -14,7 +14,7 @@ import yaml
 from numpy.typing import NDArray
 from torch.utils.data import Dataset
 
-ModelMode = Literal["m1", "m2"]
+ModelMode = Literal["m1", "m1_cls", "m2"]
 SplitName = Literal["train", "val", "test"]
 
 VALID_ANATOMY_LABELS: frozenset[int] = frozenset({0, 1, 2, 3, 4})
@@ -259,8 +259,8 @@ class LungNodulePatchDataset(Dataset[dict[str, Any]]):
     ) -> None:
         if split_name not in ("train", "val", "test"):
             raise ValueError(f"split_name inválido: '{split_name}'. Use 'train', 'val' o 'test'.")
-        if mode not in ("m1", "m2"):
-            raise ValueError(f"mode inválido: '{mode}'. Use 'm1' o 'm2'.")
+        if mode not in ("m1", "m1_cls", "m2"):
+            raise ValueError(f"mode inválido: '{mode}'. Use 'm1', 'm1_cls' o 'm2'.")
         if split_name in ("val", "test") and augment:
             raise ValueError(
                 f"Prohibido activar augment=True en split '{split_name}' (solo permitido en train)."
@@ -341,7 +341,7 @@ class LungNodulePatchDataset(Dataset[dict[str, Any]]):
         if ct_norm.shape != (64, 64, 64):
             raise ValueError(f"Shape CT inesperado en {sample_dir}: {ct_norm.shape}")
 
-        if self.mode == "m1":
+        if self.mode in ("m1", "m1_cls"):
             image_np = ct_norm[np.newaxis, ...]  # (1, 64, 64, 64)
         else:
             anat_arr = np.load(sample_dir / "anatomy_patch.npy")

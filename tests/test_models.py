@@ -123,3 +123,25 @@ def test_enable_mc_dropout_stochasticity_and_instancenorm_eval() -> None:
         out_b = model(x).seg_logits
 
     assert not torch.allclose(out_a, out_b)
+
+
+def test_m1_cls_shapes_and_finite_loss() -> None:
+    """Verifica control de ablación m1_cls: 1 canal CT + cls_head + pérdida finita y gradientes."""
+    model = LungNoduleUNet3D(mode="m1_cls", channels=TINY_CHANNELS, dropout_p=0.2)
+    assert model.in_channels == 1
+
+    x = torch.randn(2, 1, 32, 32, 32)
+    mask = torch.zeros(2, 1, 32, 32, 32)
+    mask[0, 0, 10:20, 10:20, 10:20] = 0.75
+    labels = torch.tensor([1.0, 0.0], dtype=torch.float32)
+
+    out = model(x)
+    assert out.seg_logits.shape == (2, 1, 32, 32, 32)
+    assert out.cls_logits is not None
+    assert out.cls_logits.shape == (2,)
+
+    loss = compute_m2_loss(out.seg_logits, out.cls_logits, mask, labels, lambda_cls=0.5)
+    assert torch.isfinite(loss.total)
+    loss.total.backward()
+    assert model.enc1.conv1.weight.grad is not None
+    assert float(model.enc1.conv1.weight.grad.abs().sum().item()) > 0.0

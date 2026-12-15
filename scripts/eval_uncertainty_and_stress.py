@@ -123,7 +123,8 @@ def _sweep_thresholds_m2(
             item = ds[i]
             if float(item["label"].item()) <= 0.5:
                 continue
-            x = item["image"].unsqueeze(0).to(device)
+            x_full = item["image"].unsqueeze(0).to(device)
+            x = x_full[:, :1] if m2.in_channels == 1 else x_full
             prob_3d = torch.sigmoid(m2(x).seg_logits.float())[0, 0].cpu().numpy()
             mask_soft = item["mask"][0].numpy()
             probs_all.append((prob_3d, (mask_soft >= 0.25).astype(np.uint8)))
@@ -263,6 +264,7 @@ def run_phase_a(
         item = test_ds[i]
         img_5c = item["image"].unsqueeze(0).to(device)
         img_1c = img_5c[:, :1]
+        img_m2 = img_1c if m2.in_channels == 1 else img_5c
         is_pos = int(float(item["label"].item()) > 0.5)
         rc = int(item["reader_count"])
         mask_soft = item["mask"][0].numpy().astype(np.float32, copy=False)
@@ -274,7 +276,7 @@ def run_phase_a(
 
         m2_mc = predict_mc_dropout(
             m2,
-            img_5c,
+            img_m2,
             n_samples=mc_samples,
             threshold=cfg.training.seg_threshold,
             use_amp=cfg.training.amp,
@@ -648,6 +650,7 @@ def run_phase_b_stress_test(
                     np.concatenate([ct_norm[np.newaxis, ...], anat_oh], axis=0)[np.newaxis, ...]
                 ).to(device)
                 x_1c = x_5c[:, :1]
+                x_m2 = x_1c if m2.in_channels == 1 else x_5c
 
                 with torch.no_grad():
                     m1_prob = (
@@ -658,7 +661,7 @@ def run_phase_b_stress_test(
                     )
                 m2_mc = predict_mc_dropout(
                     m2,
-                    x_5c,
+                    x_m2,
                     n_samples=mc_samples,
                     threshold=cfg.training.seg_threshold,
                     use_amp=cfg.training.amp,
