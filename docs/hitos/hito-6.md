@@ -1,4 +1,4 @@
-# Hito 6: Entrenamiento, Ablación M1 vs. M2, Incertidumbre Calibrada y Pruebas de Dominio — [EN CURSO]
+# Hito 6: Entrenamiento, Ablación M1 vs. M2, Incertidumbre Calibrada y Pruebas de Dominio — [PILOTO VALIDADO — PENDIENTE ESCALADO]
 
 ## 1. Objetivo y alcance del piloto
 
@@ -226,5 +226,5 @@ models/<exp_name>/
   - `python -m ruff check src scripts tests`: `All checks passed!` (exit `0`).
   - `python -m pytest -q`: **`55 passed in 4.85s`** (exit `0`).
 
-### Pendiente de ejecución
-- Sub-hito **6.5** (validación externa *zero-shot* en LNDb y empaquetado para escalado a `200–300+` pacientes en Modal Labs).
+### Pendiente de ejecución (Deuda científica para cierre del Hito 6)
+- Sub-hito **6.5**: blindaje de ingesta (`~888` pacientes limpios de LIDC-IDRI), reentrenamiento de la ablación de 4 vías con potencia estadística real en subsólidos y calibración estable en `val`, más evaluación externa *zero-shot* única en **LNDb**. Ver contrato completo en [docs/deuda_cientifica_y_escalado.md](../deuda_cientifica_y_escalado.md).

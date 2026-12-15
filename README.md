@@ -1,6 +1,6 @@
 # Segmentación 3D de Nódulos Pulmonares con Contexto Anatómico y Estimación de Incertidumbre para Segunda Lectura en TC
 
-**Estado:** Trabajo en desarrollo (Hito 5 completado — listo para Hito 6) | Machala, El Oro, Ecuador
+**Estado:** Trabajo en desarrollo (Hito 6 `[PILOTO VALIDADO — PENDIENTE ESCALADO]`) | Machala, El Oro, Ecuador
 
 Ing. Richard Sucuy¹˒² [![Email](https://img.shields.io/badge/Email-4B5563?style=flat-square)](mailto:richarsucuy@hotmail.com) · Ing. Karla Aguilar²˒³ · Est. Josué Malla¹˒²˒⁴ · PhD. Eduardo Tusa¹
 ¹ UTMACH · ² ALIDIA · ³ Beesmart · ⁴ REINTE Club
@@ -97,7 +97,7 @@ flowchart LR
 | **Hito 3** | `[COMPLETADO]` | Consenso inter-lector y reconstrucción de malla 3D (`VTP`/`STL`). | Dice inter-lector `0.8450–0.9041`, error volumétrico de malla `0.68 %`. |
 | **Hito 4** | `[COMPLETADO]` | Pipeline modular (`src/lung_nodule/`), resampling `1³ mm`, QA estratificado y lote piloto. | `50` pacientes, `168` nódulos, `100 %` QA estratificado (`d_diff` máx. `0.389 mm`), `100 %` `mask_complete`, `20` tests en verde. |
 | **Hito 5** | `[COMPLETADO]` | Contexto anatómico 4 clases (`TotalSegmentator`), negativos `nonNodule`, atributos XML y splits anti-fuga `70/15/15`. | `50` pacientes, `320` muestras (`168` pos., `152` neg.), `0` negativos contaminados, `100 %` `anatomy_patch` (`uint8`, `0..4`), `67` yuxtavasculares (`39.9 %`), splits `34/8/8` (`0` fuga, subsólidos `17/4/2`), `36` tests en verde. |
-| **Hito 6** | `[PENDIENTE]` | Entrenamiento `M1` vs. `M2`, evaluación estratificada, calibración de incertidumbre (`ECE`/`Brier`), estrés a `3 mm`/`5 mm` y test externo *zero-shot* en LNDb. | Dice/HD95 estratificados (aislados vs. yuxtavasculares, sólidos vs. subsólidos), AUC/F1 en `nonNodule`, `ECE`/`Brier` calibrados y evaluación externa sin reentrenamiento. |
+| **Hito 6** | `[PILOTO VALIDADO — PENDIENTE ESCALADO]` | Ablación 4 vías (`M1`, `M1_cls`, `M2_early`, `M2_late`), MC Dropout (`T=20`), Lung-RADS, estrés `3 mm`/`5 mm` y test *zero-shot* en LNDb. | Piloto `N=50` congelado (`55` tests): `M2_early` lidera FP-AUC (`0.860/0.827/0.792`, `+0.08..0.12` vs. `M1_cls`); `M1` lidera Dice (`0.797/0.665/0.588`). Pendiente escalado `~888` pac. + LNDb (`docs/deuda_cientifica_y_escalado.md`). |
 | **Hito 7** | `[PENDIENTE]` | Producto desplegable: servicio de inferencia end-to-end, visor 3D interactivo, reporte clínico experimental con intervalos Lung-RADS y despliegue web reproducible. | Pipeline de inferencia empaquetado, visor 3D funcional por ROI, reporte con intervalos de confianza en diámetro/volumen y despliegue web reproducible. |
 
 ---
@@ -133,7 +133,8 @@ GEMINI.md                    Invariantes técnicos y protocolo de verificación
 
 ### Navegación documental
 - [docs/avance_tecnico.md](docs/avance_tecnico.md) — Decisiones de diseño e historial técnico verificado.
-- [docs/hitos/hito-1.md](docs/hitos/hito-1.md) · [docs/hitos/hito-2.md](docs/hitos/hito-2.md) · [docs/hitos/hito-3.md](docs/hitos/hito-3.md) · [docs/hitos/hito-4.md](docs/hitos/hito-4.md) · [docs/hitos/hito-5.md](docs/hitos/hito-5.md) — Contratos y resultados por fase.
+- [docs/hitos/hito-1.md](docs/hitos/hito-1.md) · [docs/hitos/hito-2.md](docs/hitos/hito-2.md) · [docs/hitos/hito-3.md](docs/hitos/hito-3.md) · [docs/hitos/hito-4.md](docs/hitos/hito-4.md) · [docs/hitos/hito-5.md](docs/hitos/hito-5.md) · [docs/hitos/hito-6.md](docs/hitos/hito-6.md) — Contratos y resultados por fase.
+- [docs/deuda_cientifica_y_escalado.md](docs/deuda_cientifica_y_escalado.md) — Deuda científica del piloto `N=50` y plan de escalado a `~888` pacientes + LNDb.
 - [GEMINI.md](GEMINI.md) — Invariantes científicos y reglas del repositorio.
 
 El desarrollo de código y la estructuración documental de esta investigación se apoyan en **Antigravity** y **Gemini** bajo el protocolo de verificación estricta definido en [GEMINI.md](GEMINI.md); el diseño científico, la validación de resultados y la autoría intelectual corresponden íntegramente al equipo investigador.
